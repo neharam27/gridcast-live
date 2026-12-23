@@ -38,6 +38,17 @@ have been used). Backtests read through `as_of(data, when)`, which hides anythin
 NESO's API does not say when its historical forecasts were issued. They are therefore not used, and
 the benchmark comparison covers only forecasts logged live by this project.
 
+## Known gaps
+
+Checked over 1 January 2024 to 21 December 2026:
+
+- NESO actuals: 183 of 52,128 half-hours are missing at the source, including all of 20 and 21
+  December 2026. One reading of 0 (6 August 2026, 11:00 UTC) looks wrong.
+- Elexon generation by fuel is complete, but wind reads 0 on 23 January 2024 from 11:00 UTC.
+- Archived 100 m wind forecasts are incomplete before March 2024, so training should start after that.
+
+Gaps are kept as gaps. Filling or excluding them is a modelling choice, to be made explicitly.
+
 ## Run it
 
 ```

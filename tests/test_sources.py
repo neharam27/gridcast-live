@@ -107,3 +107,9 @@ def test_openmeteo_history_is_known_a_fixed_lead_ahead(lead):
 def test_openmeteo_rejects_a_response_with_missing_sites():
     with pytest.raises(ValueError):
         openmeteo.parse(weather()[:-1], NOW)
+
+
+@pytest.mark.parametrize("dataset, extra", [("WINDFOR", {"generation": 0}), ("NDF", {"demand": 0})])
+def test_elexon_drops_forecasts_for_periods_already_started(dataset, extra):
+    item = elexon_item(dataset, "2026-12-23T06:15:00Z", **extra)
+    assert elexon.parse({"data": [item]}, NOW).is_empty()

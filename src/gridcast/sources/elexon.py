@@ -31,6 +31,10 @@ def parse(payload: dict, now: datetime) -> pl.DataFrame:
             raise ValueError(f"Unexpected Elexon dataset: {dataset}")
         if value is None:
             continue
+        # Forecast issues also list periods already under way, sometimes with zeros.
+        started = parse_utc(item["startTime"]) < parse_utc(item["publishTime"])
+        if dataset in ("WINDFOR", "NDF") and started:
+            continue
         rows.append(
             {
                 "source": SOURCE,
