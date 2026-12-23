@@ -3,7 +3,7 @@
 Live 48-hour carbon-intensity forecasts for the Great Britain power grid, to be issued before
 the outcome is known and scored in public against the grid operator's own forecast.
 
-> **Status:** data collection is working. No forecasting model exists yet, so there are no results.
+> **Status:** data collection and streaming are working. No forecasting model exists yet, so there are no results.
 
 ## Question
 
@@ -38,6 +38,26 @@ have been used). Backtests read through `as_of(data, when)`, which hides anythin
 NESO's API does not say when its historical forecasts were issued. They are therefore not used, and
 the benchmark comparison covers only forecasts logged live by this project.
 
+## Streaming
+
+```
+sources (polled) --> publish --+
+                               +--> Redpanda --> consume --> DuckDB (observations, rejected, offsets)
+stored history ----> replay ---+
+```
+
+- **Each observation is stored exactly once.** Rows and stream offsets commit in one DuckDB
+  transaction, and the primary key absorbs repeats. A test kills the consumer mid-write three times,
+  then checks that every row is there once.
+- **History and live data share one path.** `replay` sends stored rows in the order they became known,
+  so backtests can run on the same code as live forecasts.
+- **Bad messages are kept, not dropped.** Anything that fails validation goes to `rejected` with a
+  reason, including any row whose `known_at` is later than its `collected_at`.
+- **Only changes are streamed.** Repeated polls of an unchanged value are filtered out; `as_of` gives
+  the same answer either way.
+
+The sources are polled (Elexon and NESO every 5 minutes, weather hourly), not pushed. DuckDB allows one writing process, so stop `consume` before opening the database elsewhere.
+
 ## Known gaps
 
 Checked over 1 January 2024 to 21 December 2026:
@@ -60,6 +80,18 @@ uv run gridcast status
 uv run pytest -n auto
 ```
 
+With Docker running, the streaming part is:
+
+```
+uv sync --all-extras
+docker compose up -d --wait
+uv run gridcast replay --start 2026-11-01 --end 2026-12-01
+uv run gridcast consume --drain   # catch up and stop; omit --drain to keep running
+uv run gridcast publish           # live data, until Ctrl+C
+```
+
+Set `GRIDCAST_BROKER=127.0.0.1:19092` to include the broker tests.
+
 Backfill skips finished chunks, so it can be rerun after a failure.
 
 ## Automation
@@ -70,7 +102,8 @@ so `main` holds only human work. GitHub may delay or skip scheduled runs; gaps a
 ## Roadmap
 
 - [x] Collectors, bitemporal storage, tests, hourly logging
-- [ ] Streaming pipeline (Redpanda to DuckDB) and data checks
+- [x] Streaming pipeline (Redpanda to DuckDB)
+- [ ] Data quality checks and monitoring
 - [ ] Baselines and rolling-origin backtest
 - [ ] Chronos-2 with covariates
 - [ ] Adaptive conformal intervals and drift detection
