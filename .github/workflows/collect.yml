@@ -37,6 +37,8 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "data: snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
           git push origin data
+      - name: Check data quality
+        run: uv run --no-sync gridcast --data ../store check --live
       - name: Report failed sources
-        if: steps.collect.outcome == 'failure'
+        if: always() && steps.collect.outcome == 'failure'
         run: exit 1
