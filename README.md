@@ -1,0 +1,65 @@
+# GridCast Live
+
+Live 48-hour carbon-intensity forecasts for the Great Britain power grid, to be issued before
+the outcome is known and scored in public against the grid operator's own forecast.
+
+> **Status:** data collection is working. No forecasting model exists yet, so there are no results.
+
+## Question
+
+Nicolaysen (2026), [*Zero-shot time-series foundation models against the Khepri v1.5 baselines
+for 96-hour carbon-intensity forecasts*](https://arxiv.org/abs/2611.02895), found that pretrained
+forecasting models beat statistical baselines on nine Nordic bidding zones. That study was
+retrospective, used no covariates, and its 14-day post-release holdout was inconclusive.
+
+This project asks whether the finding holds **prospectively**, in a different grid, once weather
+and operator forecasts are added, and whether locally adaptive conformal intervals
+([Sanchela & Anand, 2026](https://arxiv.org/abs/2611.37953)) stay calibrated through sudden shifts.
+
+## Data
+
+| Source | Used for |
+|---|---|
+| [NESO Carbon Intensity API](https://carbonintensity.org.uk/) | Target, and the official forecast used as a benchmark |
+| [Elexon Insights](https://bmrs.elexon.co.uk/) | Generation by fuel; wind and demand forecasts |
+| [Open-Meteo](https://open-meteo.com/) | Weather forecasts at nine sites, live and archived by lead time |
+
+## No future information
+
+Every value carries two times: `valid_at` (what it describes) and `known_at` (when it could first
+have been used). Backtests read through `as_of(data, when)`, which hides anything not yet known.
+`known_at_kind` records how that time was established:
+
+- `observed`: this project fetched the value at that time
+- `published`: the provider's own timestamp
+- `assumed`: inferred by rule, for backfilled history only. NESO actuals are assumed available
+  30 minutes after the period ends; an Open-Meteo "previous day N" value N x 24 hours beforehand.
+
+NESO's API does not say when its historical forecasts were issued. They are therefore not used, and
+the benchmark comparison covers only forecasts logged live by this project.
+
+## Run it
+
+```
+uv sync
+uv run gridcast collect
+uv run gridcast backfill --start 2024-01-01 --end 2026-12-01
+uv run gridcast status
+uv run pytest -n auto
+```
+
+Backfill skips finished chunks, so it can be rerun after a failure.
+
+## Automation
+
+`collect.yml` runs hourly and commits snapshots to a separate `data` branch as `github-actions[bot]`,
+so `main` holds only human work. GitHub may delay or skip scheduled runs; gaps are left as gaps.
+
+## Roadmap
+
+- [x] Collectors, bitemporal storage, tests, hourly logging
+- [ ] Streaming pipeline (Redpanda to DuckDB) and data checks
+- [ ] Baselines and rolling-origin backtest
+- [ ] Chronos-2 with covariates
+- [ ] Adaptive conformal intervals and drift detection
+- [ ] Public scoreboard and EV-charging scheduler
