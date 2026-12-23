@@ -1,6 +1,7 @@
 """Command line for collection, history and streaming. See `gridcast --help`."""
 
 import argparse
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import store
+from . import quality, store
 from .http import make_client
 from .sources import elexon, neso, openmeteo
 
@@ -139,6 +140,41 @@ def replay(root: Path, broker: str, start: datetime, end: datetime) -> int:
     return stream.publish(stream.make_producer(broker), data)
 
 
+def check_live(root: Path, now: datetime) -> bool:
+    """Report on the newest snapshots. Returns False if the operator's forecast was not saved."""
+    issues = quality.check_live(store.recent(root, now), now)
+    lines = [f"- {'**ERROR** ' if i.fatal else ''}{i.message}" for i in issues]
+    report = "\n".join(
+        [f"Data checks at {now:%Y-%m-%d %H:%M} UTC", "", *(lines or ["- all passed"])]
+    )
+    print(report)
+    if "GITHUB_ACTIONS" in os.environ:
+        for issue in issues:
+            print(f"::{'error' if issue.fatal else 'warning'}::{issue.message}")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as file:
+            file.write(report + "\n")
+    return not any(issue.fatal for issue in issues)
+
+
+def check_history(root: Path, start: datetime, end: datetime) -> None:
+    window = pl.col("valid_at").is_between(start, end, closed="left")
+    data = store.scan(root, "history").filter(window).collect()
+    bad = quality.bad_values(data)
+    gaps = quality.missing(data, start, end)
+    print(f"{data.height:,} rows, {bad.height:,} bad readings, {gaps.height:,} missing half-hours")
+    for title, table in (
+        ("Bad", bad.group_by("check", "series")),
+        ("Missing", gaps.group_by("series")),
+    ):
+        summary = table.agg(
+            pl.len().alias("count"),
+            pl.col("valid_at").min().alias("first"),
+            pl.col("valid_at").max().alias("last"),
+        )
+        print(title, summary.sort(pl.all().exclude("count", "first", "last")), sep="\n")
+
+
 def _day(text: str) -> datetime:
     return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
 
@@ -163,10 +199,16 @@ def main() -> int:
     sink = commands.add_parser("consume", parents=[streaming], help="copy the stream to DuckDB")
     sink.add_argument("--db", type=Path, help="default: <data>/gridcast.duckdb")
     sink.add_argument("--drain", action="store_true", help="stop once caught up")
+    test = commands.add_parser("check", help="check data quality")
+    test.add_argument("--live", action="store_true", help="check the newest snapshots instead")
+    test.add_argument("--start", type=_day)
+    test.add_argument("--end", type=_day)
     args = parser.parse_args()
 
     now = datetime.now(UTC).replace(microsecond=0)
-    if args.command == "status":
+    if args.command == "check" and args.live:
+        return 0 if check_live(args.data, now) else 1
+    if args.command in ("check", "status"):
         with pl.Config(
             ascii_tables=True,
             tbl_hide_column_data_types=True,
@@ -175,7 +217,12 @@ def main() -> int:
             tbl_width_chars=140,
             fmt_str_lengths=40,
         ):
-            print(status(args.data))
+            if args.command == "status":
+                print(status(args.data))
+            elif args.start and args.end:
+                check_history(args.data, args.start, args.end)
+            else:
+                parser.error("check needs --live, or both --start and --end")
         return 0
     if args.command == "replay":
         print(f"{replay(args.data, args.broker, args.start, args.end):,} rows sent")

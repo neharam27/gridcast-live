@@ -1,7 +1,7 @@
 """Append-only Parquet storage."""
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -31,3 +31,12 @@ def history_path(root: Path, name: str, start: datetime, end: datetime) -> Path:
 def scan(root: Path, kind: str = "*", source: str = "*") -> pl.LazyFrame:
     files = sorted((root).glob(f"{kind}/{source}/**/*.parquet"))
     return pl.scan_parquet(files) if files else pl.LazyFrame(schema=SCHEMA)
+
+
+def recent(root: Path, now: datetime, hours: int = 24) -> pl.DataFrame:
+    """Live snapshots from the last `hours`, opening only the day folders that can hold them."""
+    since = now - timedelta(hours=hours)
+    days = {f"{since + timedelta(days=i):%Y-%m-%d}" for i in range(hours // 24 + 2)}
+    files = [f for day in sorted(days) for f in sorted(root.glob(f"live/*/{day}/*.parquet"))]
+    data = pl.read_parquet(files) if files else pl.DataFrame(schema=SCHEMA)
+    return data.filter(pl.col("collected_at") >= since)
