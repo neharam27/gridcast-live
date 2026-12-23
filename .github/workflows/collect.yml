@@ -1,0 +1,42 @@
+name: Collect live data
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - run: uv sync --locked --no-dev
+      - name: Open the data branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin data; then
+            git fetch --depth 1 origin data
+            git worktree add -B data ../store FETCH_HEAD
+          else
+            git worktree add --orphan -b data ../store
+          fi
+      - name: Collect
+        id: collect
+        continue-on-error: true # save the sources that worked, then report the failure below
+        run: uv run --no-sync gridcast --data ../store collect
+      - name: Save
+        working-directory: ../store
+        run: |
+          git add --all
+          git diff --cached --quiet && exit 0
+          git commit -m "data: snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push origin data
+      - name: Report failed sources
+        if: steps.collect.outcome == 'failure'
+        run: exit 1
