@@ -115,7 +115,9 @@ Backfill skips finished chunks, so it can be rerun after a failure.
 ## Automation
 
 `collect.yml` runs hourly and commits snapshots to a separate `data` branch as `github-actions[bot]`,
-so `main` holds only human work. GitHub may delay or skip scheduled runs; gaps are left as gaps.
+so `main` holds only human work. GitHub may delay or skip scheduled runs,
+so it tries three times an hour and stops early if the last snapshot is under 50 minutes old. Any gaps
+are left as gaps.
 
 ## Roadmap
 
