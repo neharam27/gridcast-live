@@ -64,11 +64,29 @@ Checked over 1 January 2024 to 21 December 2026:
 
 - NESO actuals: 183 of 52,128 half-hours are missing at the source, including all of 20 and 21
   December 2026. One reading of 0 (6 August 2026, 11:00 UTC) looks wrong.
-- Elexon generation by fuel is complete, but wind reads 0 on 23 January 2024 from 11:00 UTC.
+- Elexon generation by fuel has no missing rows, but 47 half-hours are unusable (see below).
 - Archived 100 m wind forecasts are incomplete until 07 March 2024, so training should start after that.
-- 19 demand forecasts read below 10 GW (issued 18 December 2026) and look wrong.
+- 19 demand forecasts, all issued on 18 December 2026, read 0.
 
 Gaps are kept as gaps. Filling or excluding them is a modelling choice, to be made explicitly.
+
+## Data checks
+
+`gridcast check --start 2024-01-01 --end 2026-12-22` reproduces the figures above. `quality.clean`
+removes bad readings before modelling.
+
+The most damaging fault is in Elexon's generation feed. In 19 half-hours every fuel reads zero, which
+is easy to spot. In another 28, real five-minute readings were averaged with missing ones, leaving
+values that look plausible but are between 16% and 91% of the previous total. The check compares each period with the
+last good one, and flags it if total generation collapses or if nuclear, biomass, wind and gas all
+fall together, which unrelated power stations do not do.
+
+The checks use only current and earlier readings, so a backtest is cleaned exactly as live data would
+be. They are not perfect: 22 January 2024 16:30 looks like the same fault but is not caught.
+
+After each hourly snapshot, `check --live` tests freshness, completeness and values. Problems appear as
+warnings on the workflow run. The run fails only if a source could not be saved, or if the operator's
+forecast is missing or incomplete, since that cannot be downloaded later.
 
 ## Run it
 
@@ -103,7 +121,7 @@ so `main` holds only human work. GitHub may delay or skip scheduled runs; gaps a
 
 - [x] Collectors, bitemporal storage, tests, hourly logging
 - [x] Streaming pipeline (Redpanda to DuckDB)
-- [ ] Data quality checks and monitoring
+- [x] Data quality checks and monitoring
 - [ ] Baselines and rolling-origin backtest
 - [ ] Chronos-2 with covariates
 - [ ] Adaptive conformal intervals and drift detection
