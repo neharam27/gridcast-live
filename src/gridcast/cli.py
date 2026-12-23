@@ -1,7 +1,8 @@
-"""Command line: `gridcast collect`, `gridcast backfill`, `gridcast status`."""
+"""Command line for collection, history and streaming. See `gridcast --help`."""
 
 import argparse
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,6 +22,7 @@ HISTORY = {
     "elexon_demand": (elexon.demand_history, 1),
     "openmeteo": (openmeteo.history, 28),
 }
+POLL_SECONDS = {"elexon": 300, "neso": 300, "openmeteo": 3600}
 WORKERS = 4  # these are free public services
 
 
@@ -100,6 +102,43 @@ def status(root: Path) -> pl.DataFrame:
     )
 
 
+def publish_live(client, broker: str, once: bool) -> list[str]:
+    """Poll the sources and stream every new or changed value."""
+    from . import stream
+
+    stream.ensure_topic(broker)
+    producer, changed = stream.make_producer(broker), stream.ChangeFilter()
+    due = dict.fromkeys(LIVE, 0.0)
+    failed = []
+    while True:
+        for name in LIVE:
+            if time.monotonic() < due[name]:
+                continue
+            due[name] = time.monotonic() + POLL_SECONDS[name]
+            now = datetime.now(UTC).replace(microsecond=0)
+            try:
+                data = LIVE[name](client, now)
+            except Exception as error:  # an API outage must not stop the other sources
+                failed.append(name)
+                print(f"{name}: FAILED {type(error).__name__}: {error}", file=sys.stderr)
+                continue
+            sent = stream.publish(producer, changed(data, now))
+            print(f"{now:%H:%M:%S} {name}: {sent} new of {data.height}", flush=True)
+        if once:
+            return failed
+        time.sleep(max(0.0, min(due.values()) - time.monotonic()))
+
+
+def replay(root: Path, broker: str, start: datetime, end: datetime) -> int:
+    """Stream stored rows in the order they became known."""
+    from . import stream
+
+    stream.ensure_topic(broker)
+    window = pl.col("known_at").is_between(start, end, closed="left")
+    data = store.scan(root).filter(window).sort("known_at").collect()
+    return stream.publish(stream.make_producer(broker), data)
+
+
 def _day(text: str) -> datetime:
     return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
 
@@ -114,6 +153,16 @@ def main() -> int:
     fill.add_argument("--start", type=_day, required=True)
     fill.add_argument("--end", type=_day, required=True)
     fill.add_argument("--only", nargs="+", choices=HISTORY, default=list(HISTORY))
+    streaming = argparse.ArgumentParser(add_help=False)
+    streaming.add_argument("--broker", default="127.0.0.1:19092")
+    live = commands.add_parser("publish", parents=[streaming], help="stream live data")
+    live.add_argument("--once", action="store_true", help="poll each source once, then exit")
+    again = commands.add_parser("replay", parents=[streaming], help="stream stored data")
+    again.add_argument("--start", type=_day, required=True)
+    again.add_argument("--end", type=_day, required=True)
+    sink = commands.add_parser("consume", parents=[streaming], help="copy the stream to DuckDB")
+    sink.add_argument("--db", type=Path, help="default: <data>/gridcast.duckdb")
+    sink.add_argument("--drain", action="store_true", help="stop once caught up")
     args = parser.parse_args()
 
     now = datetime.now(UTC).replace(microsecond=0)
@@ -128,8 +177,27 @@ def main() -> int:
         ):
             print(status(args.data))
         return 0
+    if args.command == "replay":
+        print(f"{replay(args.data, args.broker, args.start, args.end):,} rows sent")
+        return 0
+    if args.command == "consume":
+        from .stream import consume
+        from .warehouse import Warehouse
+
+        with Warehouse(args.db or args.data / "gridcast.duckdb") as warehouse:
+            try:
+                accepted, rejected = consume(warehouse, args.broker, drain=args.drain)
+                print(f"{accepted:,} accepted, {rejected:,} rejected")
+            except KeyboardInterrupt:
+                print("stopped")
+        return 0
     with make_client() as client:
-        if args.command == "collect":
+        if args.command == "publish":
+            try:
+                failed = publish_live(client, args.broker, args.once)
+            except KeyboardInterrupt:
+                return 0
+        elif args.command == "collect":
             failed = collect(args.data, client, now)
         else:
             if not args.start < args.end <= now:
