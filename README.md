@@ -40,6 +40,26 @@ have been used). Backtests read through `as_of(data, when)`, which hides anythin
 NESO's API does not say when its historical forecasts were issued. They are therefore not used, and
 the benchmark comparison covers only forecasts logged live by this project.
 
+## Model-ready table
+
+`gridcast features --start 2024-03-08 --end 2026-12-22` builds one row per issue time and half-hour
+ahead: 96 steps (48 hours) for forecasts issued at 00:00, 06:00, 12:00 and 18:00 UTC. History and live
+snapshots go through the same code.
+
+| Inputs | As known at the issue time |
+|---|---|
+| Recent carbon | Last value and its age, 24-hour mean, same time on the latest known day and a week ago |
+| Generation now | Wind, gas, nuclear, biomass, coal and net imports |
+| Forecasts | National demand, wind output, and wind speed, sunshine and temperature at nine sites |
+| Calendar | British local time, weekday and month |
+
+- **Leakage test:** the inputs must be identical when every value published after the issue time is
+  deleted. It passes on synthetic data in CI, and passed for 80 random issue times on the real history.
+- **Outcomes carry a time too.** `training_rows(table, when)` keeps only rows whose outcome was already
+  known at `when`.
+- **History is harder than live for weather.** Archived forecasts are 24 or 48 hours old, while live ones
+  are fresh, so backtests should slightly understate live accuracy at short range.
+
 ## Streaming
 
 ```
@@ -68,7 +88,9 @@ Checked over 1 January 2024 to 21 December 2026:
   December 2026. One reading of 0 (6 August 2026, 11:00 UTC) looks wrong.
 - Elexon generation by fuel has no missing rows, but 47 half-hours are unusable (see below).
 - Archived 100 m wind forecasts are incomplete until 07 March 2024, so training should start after that.
-- 19 demand forecasts, all issued on 18 December 2026, read 0.
+- 61 demand values in four forecasts issued on 17 and 18 December 2026 read 0.
+- Demand forecasts reach only 18 to 48 hours ahead, depending on the time of issue. They are missing from
+  35% of the table's rows, almost all beyond 18 hours. This is what a live forecast faces too.
 
 Gaps are kept as gaps. Filling or excluding them is a modelling choice, to be made explicitly.
 
@@ -134,6 +156,7 @@ are left as gaps. In its first day the timer ran only about every five hours.
 - [x] Collectors, bitemporal storage, tests, hourly logging
 - [x] Streaming pipeline (Redpanda to DuckDB)
 - [x] Data quality checks and status page
+- [x] Model-ready table with leakage tests
 - [ ] Baselines and rolling-origin backtest
 - [ ] Chronos-2 with covariates
 - [ ] Adaptive conformal intervals and drift detection
