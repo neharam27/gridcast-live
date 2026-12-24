@@ -81,28 +81,31 @@ def lead_bucket() -> pl.Expr:
     return pl.col("step") // (2 * BUCKET_HOURS) * BUCKET_HOURS
 
 
-def improvement(
-    predictions: pl.DataFrame, model: str, reference: str, draws: int = 2000, seed: int = 7
+def weekly_gain(
+    rows: pl.DataFrame, ours: pl.Expr, theirs: pl.Expr, draws: int = 2000, seed: int = 7
 ) -> tuple[float, float, float]:
-    """Percentage cut in mean absolute error against `reference`, with a 95% interval.
+    """Percentage by which the loss `ours` is lower than `theirs`, with a 95% interval.
 
     Whole weeks are resampled together. Overlapping forecasts share the same weather, so treating
     half-hours as independent would make the interval far too narrow.
     """
     weeks = (
-        comparable(predictions)
-        .group_by(pl.col("origin").dt.truncate("1w"))
-        .agg(
-            (pl.col(model) - pl.col("target")).abs().sum().alias("model"),
-            (pl.col(reference) - pl.col("target")).abs().sum().alias("reference"),
-        )
+        rows.group_by(pl.col("origin").dt.truncate("1w"))
+        .agg(ours.sum().alias("ours"), theirs.sum().alias("theirs"))
         .sort("origin")
     )
-    ours, theirs = weeks["model"].to_numpy(), weeks["reference"].to_numpy()
+    a, b = weeks["ours"].to_numpy(), weeks["theirs"].to_numpy()
     picks = np.random.default_rng(seed).integers(0, weeks.height, (draws, weeks.height))
-    samples = 100 * (1 - ours[picks].sum(axis=1) / theirs[picks].sum(axis=1))
-    low, high = np.quantile(samples, [0.025, 0.975])
-    return 100 * (1 - ours.sum() / theirs.sum()), float(low), float(high)
+    low, high = np.quantile(100 * (1 - a[picks].sum(axis=1) / b[picks].sum(axis=1)), [0.025, 0.975])
+    return float(100 * (1 - a.sum() / b.sum())), float(low), float(high)
+
+
+def improvement(
+    predictions: pl.DataFrame, model: str, reference: str
+) -> tuple[float, float, float]:
+    """Percentage cut in mean absolute error against `reference`, with a 95% interval."""
+    ours, theirs = ((pl.col(name) - pl.col("target")).abs() for name in (model, reference))
+    return weekly_gain(comparable(predictions), ours, theirs)
 
 
 def report(predictions: pl.DataFrame) -> str:

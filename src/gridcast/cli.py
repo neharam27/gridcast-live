@@ -218,6 +218,10 @@ def main() -> int:
     test = commands.add_parser("backtest", help="score the models on past data")
     test.add_argument("--features", type=Path, help="default: <data>/features.parquet")
     test.add_argument("--out", type=Path, default=Path("results/backtest.md"))
+    spread = commands.add_parser("ranges", help="score forecast ranges (run backtest first)")
+    spread.add_argument("--features", type=Path, help="default: <data>/features.parquet")
+    spread.add_argument("--model", default="hybrid", help="model to put ranges around")
+    spread.add_argument("--out", type=Path, default=Path("results/ranges.md"))
     page = commands.add_parser("report", help="write the status page")
     page.add_argument("--out", type=Path, required=True, help="folder for index.html")
     test = commands.add_parser("check", help="check data quality")
@@ -240,6 +244,17 @@ def main() -> int:
         predictions.write_parquet(args.data / "backtest.parquet")
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(backtest.report(predictions), encoding="utf-8", newline="\n")
+        print(args.out.read_text(encoding="utf-8"))
+        return 0
+    if args.command == "ranges":
+        from . import ranges
+
+        table = pl.read_parquet(args.features or args.data / "features.parquet")
+        points = pl.read_parquet(args.data / "backtest.parquet").rename({args.model: "point"})
+        result = ranges.run(table, points)
+        result.write_parquet(args.data / "ranges.parquet")
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(ranges.report(result), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
         return 0
     if args.command == "report":
