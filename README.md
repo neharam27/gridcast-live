@@ -3,7 +3,8 @@
 Live 48-hour carbon-intensity forecasts for the Great Britain power grid, to be issued before
 the outcome is known and scored in public against the grid operator's own forecast.
 
-> **Status:** data collection and streaming are working. No forecasting model exists yet, so there are no results.
+> **Status:** the data pipeline and first models work, with backtest results below. Live forecasts are not
+> being issued yet, and nothing has been compared with the grid operator's forecast.
 >
 > **[See the live data status page](https://neharam27.github.io/gridcast-live/)**
 
@@ -59,6 +60,31 @@ snapshots go through the same code.
   known at `when`.
 - **History is harder than live for weather.** Archived forecasts are 24 or 48 hours old, while live ones
   are fresh, so backtests should slightly understate live accuracy at short range.
+
+## Backtest results
+
+Mean absolute error in gCO2/kWh, January 2025 to June 2026, 48 hours ahead
+([full table](results/backtest.md)):
+
+| Model | All | 0-6 h | 42-48 h |
+|---|---:|---:|---:|
+| **Hybrid: linear, with LightGBM correcting its errors** | **17.3** | **12.9** | **20.2** |
+| LightGBM alone | 18.7 | 16.4 | 21.3 |
+| Linear (ridge) | 19.9 | 13.9 | 23.1 |
+| Same time on the latest known day | 43.7 | 39.3 | 48.3 |
+| Last value | 45.5 | 23.1 | 52.3 |
+
+- **Rolling:** models are retrained each month, using only outcomes known by then, and never see the
+  outcomes they are scored on.
+- **Uncertainty:** the hybrid's error is 7.0% lower than LightGBM's (95% interval 3.7 to 10.6), resampling
+  whole weeks because overlapping forecasts share the same weather.
+- **Why a hybrid:** LightGBM alone lost to the linear model in the first six hours. Trees follow the latest
+  reading poorly and cannot go beyond levels seen in training: in January 2025, their first winter,
+  LightGBM was 27 too low on average.
+- **Locked holdout:** July 2026 onwards is reserved for one final comparison, and the code refuses to score
+  it by default. The hybrid was chosen on the period above, so its figures may be slightly flattering.
+
+`gridcast backtest` reproduces this in about ten minutes.
 
 ## Streaming
 
@@ -124,9 +150,11 @@ a stopped collector shows up instead of leaving an old page that looks healthy.
 ```
 uv sync
 uv run gridcast collect
-uv run gridcast backfill --start 2024-01-01 --end 2026-12-01
+uv run gridcast backfill --start 2024-01-01 --end 2026-12-22
 uv run gridcast status
 uv run gridcast report --out site
+uv run gridcast features --start 2024-03-08 --end 2026-12-22
+uv run --extra model gridcast backtest
 uv run pytest -n auto
 ```
 
@@ -157,7 +185,8 @@ are left as gaps. In its first day the timer ran only about every five hours.
 - [x] Streaming pipeline (Redpanda to DuckDB)
 - [x] Data quality checks and status page
 - [x] Model-ready table with leakage tests
-- [ ] Baselines and rolling-origin backtest
+- [x] Baselines and rolling-origin backtest
+- [ ] Forecast ranges, not just single values
 - [ ] Chronos-2 with covariates
 - [ ] Adaptive conformal intervals and drift detection
 - [ ] Public scoreboard and EV-charging scheduler
