@@ -4,6 +4,8 @@ Live 48-hour carbon-intensity forecasts for the Great Britain power grid, to be 
 the outcome is known and scored in public against the grid operator's own forecast.
 
 > **Status:** data collection and streaming are working. No forecasting model exists yet, so there are no results.
+>
+> **[See the live data status page](https://neharam27.github.io/gridcast-live/)**
 
 ## Question
 
@@ -92,7 +94,7 @@ forecast is missing or incomplete, since that cannot be downloaded later.
 
 `gridcast report --out site` writes one self-contained page showing how old the last snapshot is, which
 hours were missed, how fresh each feed was and any problems found. The hourly workflow rebuilds it and
-publishes it when GitHub Pages is enabled. The snapshot's age is worked out in the reader's browser, so
+[publishes it](https://neharam27.github.io/gridcast-live/) with GitHub Pages. The snapshot's age is worked out in the reader's browser, so
 a stopped collector shows up instead of leaving an old page that looks healthy.
 
 ## Run it
