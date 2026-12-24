@@ -1,12 +1,12 @@
 # GridCast Live
 
-Live 48-hour carbon-intensity forecasts for the Great Britain power grid, to be issued before
+Live 48-hour carbon-intensity forecasts for the Great Britain power grid, issued before
 the outcome is known and scored in public against the grid operator's own forecast.
 
-> **Status:** the data pipeline and first models work, with backtest results below. Live forecasts are not
-> being issued yet, and nothing has been compared with the grid operator's forecast.
+> **Status:** forecasts are issued every hour, before the outcome is known, and saved publicly. Too few have
+> been completed to score yet. Backtest results are below.
 >
-> **[See the live data status page](https://neharam27.github.io/gridcast-live/)**
+> **[See the latest forecast and data status](https://neharam27.github.io/gridcast-live/)**
 
 ## Question
 
@@ -107,6 +107,20 @@ hybrid's own errors in earlier months, and scored from April 2025 to June 2026
 
 `gridcast ranges` reproduces this from the backtest in about two minutes.
 
+## Live forecasts
+
+After each hourly snapshot, `gridcast issue` forecasts the next 48 hours from that snapshot and commits the
+result to the [`data` branch](https://github.com/neharam27/gridcast-live/tree/data/forecasts).
+
+- **Proof of timing:** each forecast has its own commit, and covers only half-hours that had not started when
+  it was made. The code never replaces one, and the branch history would show it if anything did.
+- **The model** is a file in `models/`, named by the day it was trained, and every forecast records which
+  one made it. `gridcast train` makes a new one from all outcomes known that day, including the holdout
+  period. Its design was fixed without looking at scores from that period.
+- **Difference from the backtest:** models were tested on forecasts issued every six hours, but live ones are
+  issued every hour, and with fresher weather forecasts. Live scores will show whether that matters.
+- **Known limit:** the model does not know about public holidays.
+
 ## Streaming
 
 ```
@@ -178,6 +192,7 @@ uv run gridcast report --out site
 uv run gridcast features --start 2024-03-08 --end 2026-12-22
 uv run --extra model gridcast backtest
 uv run --extra model gridcast ranges
+uv run --extra model gridcast train
 uv run pytest -n auto
 ```
 
@@ -211,6 +226,7 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Model-ready table with leakage tests
 - [x] Baselines and rolling-origin backtest
 - [x] Forecast ranges, not just single values
+- [x] Hourly live forecasts, saved before the outcome
 - [ ] Chronos-2 with covariates
 - [ ] Adaptive conformal intervals and drift detection
 - [ ] Public scoreboard and EV-charging scheduler
