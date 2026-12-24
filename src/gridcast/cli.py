@@ -10,7 +10,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import quality, report, store
+from . import features, quality, report, store
 from .http import make_client
 from .sources import elexon, neso, openmeteo
 
@@ -175,6 +175,18 @@ def check_history(root: Path, start: datetime, end: datetime) -> None:
         print(title, summary.sort(pl.all().exclude("count", "first", "last")), sep="\n")
 
 
+def build_features(root: Path, start: datetime, end: datetime, out: Path) -> None:
+    table = features.build(store.scan(root).collect(), features.origins(start, end))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    table.write_parquet(out)
+    times = table["origin"].n_unique()
+    print(f"{table.height:,} rows, {table.width} columns, {times:,} issue times")
+    share = table.null_count() / table.height
+    for name, empty in sorted(share.row(0, named=True).items(), key=lambda item: -item[1]):
+        if empty:
+            print(f"  {name}: {empty:.1%} missing")
+
+
 def _day(text: str) -> datetime:
     return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
 
@@ -199,6 +211,10 @@ def main() -> int:
     sink = commands.add_parser("consume", parents=[streaming], help="copy the stream to DuckDB")
     sink.add_argument("--db", type=Path, help="default: <data>/gridcast.duckdb")
     sink.add_argument("--drain", action="store_true", help="stop once caught up")
+    build = commands.add_parser("features", help="build the model-ready table")
+    build.add_argument("--start", type=_day, required=True)
+    build.add_argument("--end", type=_day, required=True)
+    build.add_argument("--out", type=Path, help="default: <data>/features.parquet")
     page = commands.add_parser("report", help="write the status page")
     page.add_argument("--out", type=Path, required=True, help="folder for index.html")
     test = commands.add_parser("check", help="check data quality")
@@ -208,6 +224,10 @@ def main() -> int:
     args = parser.parse_args()
 
     now = datetime.now(UTC).replace(microsecond=0)
+    if args.command == "features":
+        out = args.out or args.data / "features.parquet"
+        build_features(args.data, args.start, args.end, out)
+        return 0
     if args.command == "report":
         print(report.write(args.data, args.out, now))
         return 0
