@@ -61,11 +61,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           uv run --no-sync gridcast --data ../store report --out site
-          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null || true)
+          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type) || source=unavailable
           if [ "$source" = workflow ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Status page not published. Set Settings > Pages > Source to GitHub Actions."
+            echo "::notice::Status page not published: the Pages source is '$source', not 'workflow'. Set Settings > Pages > Source to GitHub Actions."
           fi
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: always() && steps.page.outputs.publish == 'true'
