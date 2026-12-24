@@ -88,6 +88,13 @@ After each hourly snapshot, `check --live` tests freshness, completeness and val
 warnings on the workflow run. The run fails only if a source could not be saved, or if the operator's
 forecast is missing or incomplete, since that cannot be downloaded later.
 
+## Status page
+
+`gridcast report --out site` writes one self-contained page showing how old the last snapshot is, which
+hours were missed, how fresh each feed was and any problems found. The hourly workflow rebuilds it and
+publishes it when GitHub Pages is enabled. The snapshot's age is worked out in the reader's browser, so
+a stopped collector shows up instead of leaving an old page that looks healthy.
+
 ## Run it
 
 ```
@@ -95,6 +102,7 @@ uv sync
 uv run gridcast collect
 uv run gridcast backfill --start 2024-01-01 --end 2026-12-01
 uv run gridcast status
+uv run gridcast report --out site
 uv run pytest -n auto
 ```
 
@@ -114,16 +122,16 @@ Backfill skips finished chunks, so it can be rerun after a failure.
 
 ## Automation
 
-`collect.yml` runs hourly and commits snapshots to a separate `data` branch as `github-actions[bot]`,
+`collect.yml` is scheduled hourly and commits snapshots to a separate `data` branch as `github-actions[bot]`,
 so `main` holds only human work. GitHub may delay or skip scheduled runs,
 so it tries three times an hour and stops early if the last snapshot is under 50 minutes old. Any gaps
-are left as gaps.
+are left as gaps. In its first day the timer ran only about every five hours.
 
 ## Roadmap
 
 - [x] Collectors, bitemporal storage, tests, hourly logging
 - [x] Streaming pipeline (Redpanda to DuckDB)
-- [x] Data quality checks and monitoring
+- [x] Data quality checks and status page
 - [ ] Baselines and rolling-origin backtest
 - [ ] Chronos-2 with covariates
 - [ ] Adaptive conformal intervals and drift detection
