@@ -86,6 +86,27 @@ Mean absolute error in gCO2/kWh, January 2025 to June 2026, 48 hours ahead
 
 `gridcast backtest` reproduces this in about ten minutes.
 
+## Forecast ranges
+
+Each forecast also gets a range meant to hold 80% (or 95%) of the time. Ranges are learned from the
+hybrid's own errors in earlier months, and scored from April 2025 to June 2026
+([full table](results/ranges.md)). Figures for the 80% range:
+
+| Method | Held | Lowest to highest month | Average width | Interval score (lower is better) |
+|---|---:|---:|---:|---:|
+| **Fixed: usual size of past errors that far ahead** | 79.8% | 68% to 86% | 54.8 | **79.4** |
+| Scaled: stretched by a predicted error size | 79.7% | 70% to 93% | 56.6 | 80.4 |
+| LightGBM quantile regression, uncalibrated | 64.1% | 57% to 72% | 39.3 | 84.2 |
+
+- **The simplest method is used.** Predicting the error size did not improve the score (95% interval: 3.2%
+  worse to 0.9% better).
+- **Quantile regression is overconfident.** Its 80% ranges held only 64% of the time.
+- **The average hides drift.** The fixed ranges held 80% overall but only 68% in December 2025, when
+  forecasts ran 10 gCO2/kWh too high on average. Adjusting to recent errors is what the method of Sanchela
+  & Anand is meant to do, and it will be tested against these ranges.
+
+`gridcast ranges` reproduces this from the backtest in about two minutes.
+
 ## Streaming
 
 ```
@@ -155,6 +176,7 @@ uv run gridcast status
 uv run gridcast report --out site
 uv run gridcast features --start 2024-03-08 --end 2026-12-22
 uv run --extra model gridcast backtest
+uv run --extra model gridcast ranges
 uv run pytest -n auto
 ```
 
@@ -186,7 +208,7 @@ are left as gaps. In its first day the timer ran only about every five hours.
 - [x] Data quality checks and status page
 - [x] Model-ready table with leakage tests
 - [x] Baselines and rolling-origin backtest
-- [ ] Forecast ranges, not just single values
+- [x] Forecast ranges, not just single values
 - [ ] Chronos-2 with covariates
 - [ ] Adaptive conformal intervals and drift detection
 - [ ] Public scoreboard and EV-charging scheduler
