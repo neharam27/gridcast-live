@@ -157,7 +157,8 @@ be. They are not perfect: 22 January 2024 16:30 looks like the same fault but is
 
 After each hourly snapshot, `check --live` tests freshness, completeness and values. Problems appear as
 warnings on the workflow run. The run fails only if a source could not be saved, or if the operator's
-forecast is missing or incomplete, since that cannot be downloaded later.
+forecast is missing, since that cannot be downloaded later. NESO sometimes publishes a shorter forecast
+than usual, as on 24 December 2026; that is a warning.
 
 ## Status page
 
@@ -199,7 +200,8 @@ Backfill skips finished chunks, so it can be rerun after a failure.
 `collect.yml` is scheduled hourly and commits snapshots to a separate `data` branch as `github-actions[bot]`,
 so `main` holds only human work. GitHub may delay or skip scheduled runs,
 so it tries three times an hour and stops early if the last snapshot is under 50 minutes old. Any gaps
-are left as gaps. In its first day the timer ran only about every five hours.
+are left as gaps. In its first day that timer ran
+only about every five hours, so since 24 December 2026 an outside timer also starts the workflow each hour.
 
 ## Roadmap
 

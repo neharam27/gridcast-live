@@ -130,7 +130,7 @@ def test_healthy_snapshot_has_no_issues():
     "data, text, fatal",
     [
         (snapshot(periods=0), "not saved", True),
-        (snapshot(periods=40), "only 40 periods", True),
+        (snapshot(periods=40), "only 40 periods", False),
         (snapshot(carbon_actual=(75, NOW - timedelta(hours=9), NOW)), "9.0h old", False),
         (snapshot(carbon_actual=None), "carbon_actual: no data", False),
         (snapshot(demand_forecast=(0, NOW + HALF, NOW)), "bad readings", False),

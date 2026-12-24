@@ -167,7 +167,7 @@ function drawAge() {
     [kind, title, text] = ["critical", `No snapshot for ${duration(age)}`,
       "Collection has probably stopped."];
   } else if (fatal) {
-    [kind, title, text] = ["critical", "The last run did not save NESO's full forecast",
+    [kind, title, text] = ["critical", "The last run did not save NESO's forecast",
       "Details are listed under Problems."];
   } else if (age > 2) {
     [kind, title, text] = ["warning", `Collection is behind: last snapshot ${duration(age)} ago`,

@@ -152,9 +152,10 @@ def check_live(data: pl.DataFrame, now: datetime) -> list[Issue]:
     else:
         latest = forecast.filter(pl.col("known_at") == snapshots[-1])
         reach = (latest["valid_at"].max() - snapshots[-1]) / timedelta(hours=1)
+        # NESO sometimes stops extending its forecast. All that it published was still saved.
         if latest.height < 90 or reach < 46:
             issues.append(
-                Issue(True, f"carbon_forecast: only {latest.height} periods, {reach:.0f}h ahead")
+                Issue(False, f"carbon_forecast: only {latest.height} periods, {reach:.0f}h ahead")
             )
         if len(snapshots) > 1 and (gap := snapshots[-1] - snapshots[-2]) > timedelta(hours=2.5):
             hours = gap / timedelta(hours=1)
