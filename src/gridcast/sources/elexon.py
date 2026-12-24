@@ -86,7 +86,15 @@ def wind_history(client, start: datetime, end: datetime, now: datetime) -> pl.Da
 
 
 def demand_history(client, start: datetime, end: datetime, now: datetime) -> pl.DataFrame:
-    """One demand forecast a day (the last issued 09:00-10:00 UTC); all issues would be huge."""
-    morning = start.replace(hour=9, minute=0)
-    issues = _published(client, "NDF", morning, morning + timedelta(hours=1), now)
-    return issues.filter(pl.col("known_at") == pl.col("known_at").max())
+    """The last demand forecast issued before 00:00, 06:00, 12:00 and 18:00 UTC.
+
+    It is reissued every half-hour; keeping them all would be huge. How far ahead it reaches
+    depends on the time of issue (18 to 48 hours), so one a day would misrepresent the rest.
+    """
+    issues = []
+    moment = start + timedelta(hours=5)
+    while moment < end:
+        hour = _published(client, "NDF", moment, moment + timedelta(hours=1), now)
+        issues.append(hour.filter(pl.col("known_at") == pl.col("known_at").max()))
+        moment += timedelta(hours=6)
+    return pl.concat(issues)
