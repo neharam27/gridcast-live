@@ -9,9 +9,9 @@ import polars as pl
 from .schema import SCHEMA
 
 
-def write(data: pl.DataFrame, path: Path) -> Path:
+def write(data: pl.DataFrame, path: Path, schema: dict = SCHEMA) -> Path:
     """Write via a temporary file so an interrupted run never leaves a partial one."""
-    if data.schema != pl.Schema(SCHEMA):
+    if data.schema != pl.Schema(schema):
         raise ValueError(f"Unexpected schema: {data.schema}")
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
@@ -22,6 +22,15 @@ def write(data: pl.DataFrame, path: Path) -> Path:
 
 def live_path(root: Path, source: str, now: datetime) -> Path:
     return root / "live" / source / f"{now:%Y-%m-%d}" / f"{now:%H%M%S}.parquet"
+
+
+def forecast_path(root: Path, issued_at: datetime) -> Path:
+    return root / "forecasts" / f"{issued_at:%Y-%m-%d}" / f"{issued_at:%H%M%S}.parquet"
+
+
+def forecast_files(root: Path) -> list[Path]:
+    """Every forecast issued so far, oldest first."""
+    return sorted(root.glob("forecasts/*/*.parquet"))
 
 
 def history_path(root: Path, name: str, start: datetime, end: datetime) -> Path:

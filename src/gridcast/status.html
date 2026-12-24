@@ -9,13 +9,13 @@
   color-scheme: light dark;
   --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --muted: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10);
-  --s1: #257de0; --s2: #f47230; --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #0b0b0b; --surface: #191919; --ink: #efefef; --muted: #9c9c9c;
     --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10);
-    --s1: #338ced; --s2: #e76624;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888;
   }
 }
 * { box-sizing: border-box; }
@@ -87,6 +87,7 @@ details .scroll { max-height: 280px; overflow-y: auto; }
     <div class="legend">
       <span><span class="key" style="border-color:var(--s1)"></span>Measured</span>
       <span><span class="key" style="border-color:var(--s2)"></span>NESO forecast</span>
+      <span><span class="key" style="border-color:var(--s3)"></span>GridCast forecast, with its 80% range shaded</span>
     </div>
     <div id="chart"></div>
     <details><summary>Show as a table</summary><div class="scroll" id="chart-table"></div></details>
@@ -186,6 +187,8 @@ function drawAge() {
     el("div", { class: "value" }, value), el("div", { class: "muted" }, note));
   $("tiles").replaceChildren(
     tile("Last snapshot", last ? `${duration(age)} ago` : "None", last ? stamp(last) : ""),
+    tile("Forecasts issued", String(data.issued_count),
+      data.issued_at ? `latest ${stamp(time(data.issued_at))}` : "none yet"),
     tile("Hours saved", `${saved} of ${data.hours.length}`, since),
     tile("Longest gap", longest.hours ? duration(longest.hours) : "None",
       longest.start ? `from ${stamp(time(longest.start))}` : ""),
@@ -206,20 +209,20 @@ const hideTip = () => { tip.hidden = true; };
 
 function drawChart() {
   const box = $("chart");
-  const parse = rows => rows.map(r => ({ at: time(r.at), value: r.value }));
-  const actual = parse(data.actual), forecast = parse(data.forecast);
-  const known = [...actual, ...forecast].filter(p => p.value !== null);
+  const parse = rows => rows.map(r => ({ ...r, at: time(r.at) }));
+  const actual = parse(data.actual), forecast = parse(data.forecast), ours = parse(data.issued);
+  const known = [...actual, ...forecast, ...ours].filter(p => p.value !== null);
   if (!known.length) { box.replaceChildren(el("p", {}, "No readings to show.")); return; }
 
   const width = box.clientWidth, height = 280, left = 40, right = 12, top = 24, bottom = 40;
   const start = Math.min(...known.map(p => p.at)), end = Math.max(...known.map(p => p.at));
-  const highest = Math.max(...known.map(p => p.value));
+  const highest = Math.max(...known.map(p => p.high ?? p.value));
   const step = [10, 20, 25, 50, 100, 200].find(s => highest / s <= 5) || 200;
   const limit = Math.ceil(highest / step) * step;
   const x = t => left + (t - start) / (end - start || 1) * (width - left - right);
   const y = v => height - bottom - v / limit * (height - top - bottom);
   const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", tabindex: "0",
-    "aria-label": "Measured carbon intensity and NESO's latest forecast. Use the arrow keys to read values." });
+    "aria-label": "Measured carbon intensity, NESO's latest forecast and GridCast's own. Use the arrow keys to read values." });
 
   root.append(svg("text", { x: 0, y: 12 }, "gCO2/kWh"));
   for (let v = 0; v <= limit; v += step) {
@@ -246,19 +249,26 @@ function drawChart() {
     root.append(svg("path", { d: path, fill: "none", stroke: color, "stroke-width": 2,
       "stroke-linejoin": "round", "stroke-linecap": "round" }));
   };
+  if (ours.length) {
+    const corner = end => p => `${x(p.at).toFixed(1)},${y(p[end]).toFixed(1)}`;
+    root.append(svg("path", { fill: "var(--s3)", "fill-opacity": 0.14,
+      d: `M${ours.map(corner("high")).join("L")}L${[...ours].reverse().map(corner("low")).join("L")}Z` }));
+  }
   draw(actual, "var(--s1)");
   draw(forecast, "var(--s2)");
+  draw(ours, "var(--s3)");
 
   const cross = svg("line", { y1: top, y2: height - bottom, stroke: "var(--muted)", visibility: "hidden" });
   root.append(cross);
-  const times = [...new Set([...actual, ...forecast].map(p => p.at))].sort((a, b) => a - b);
+  const times = [...new Set([...actual, ...forecast, ...ours].map(p => p.at))].sort((a, b) => a - b);
   let index = times.length - 1;
   const show = (i, clientY) => {
     index = Math.max(0, Math.min(times.length - 1, i));
     const at = times[index], lines = [];
-    for (const [points, color, label] of [[actual, "var(--s1)", "measured"], [forecast, "var(--s2)", "forecast"]]) {
+    for (const [points, color, label] of [[actual, "var(--s1)", "measured"], [forecast, "var(--s2)", "NESO"], [ours, "var(--s3)", "GridCast"]]) {
       const point = points.find(p => p.at === at);
-      if (point) lines.push([color, point.value === null ? "Missing" : point.value, label]);
+      const range = point && point.low !== undefined ? ` (${Math.round(point.low)} to ${Math.round(point.high)})` : "";
+      if (point) lines.push([color, point.value === null ? "Missing" : Math.round(point.value), label + range]);
     }
     cross.setAttribute("x1", x(at)); cross.setAttribute("x2", x(at));
     cross.setAttribute("visibility", "visible");
@@ -285,12 +295,16 @@ function drawChart() {
 
 function drawTables() {
   $("chart-note").textContent = data.last_snapshot
-    ? `The latest 24 hours of measurements, then the forecast saved at ${stamp(time(data.last_snapshot))}. Breaks are missing readings.`
+    ? `The latest 24 hours of measurements, then the forecasts for the next 48. NESO's was saved at ${stamp(time(data.last_snapshot))}.`
+      + (data.issued_at ? ` GridCast's was issued at ${stamp(time(data.issued_at))}, before any of these outcomes.` : "")
+      + " Breaks are missing readings."
     : "";
   const cells = (rows, label) => rows.map(r =>
-    [stamp(time(r.at)), label, r.value === null ? "Missing" : String(r.value)]);
-  $("chart-table").append(table(["Half-hour from", "Type", "gCO2/kWh"],
-    [...cells(data.actual, "Measured"), ...cells(data.forecast, "NESO forecast")], [2]));
+    [stamp(time(r.at)), label, r.value === null ? "Missing" : String(r.value),
+      r.low === undefined ? "" : `${r.low} to ${r.high}`]);
+  $("chart-table").append(table(["Half-hour from", "Type", "gCO2/kWh", "80% range"],
+    [...cells(data.actual, "Measured"), ...cells(data.forecast, "NESO forecast"),
+      ...cells(data.issued, "GridCast forecast")], [2, 3]));
 
   $("feeds-note").textContent = `Ages are as they were at ${stamp(time(data.generated))}.`;
   $("feeds").append(table(["Feed", "Status", "Newest", "Age", "Limit"], data.feeds.map(feed => [

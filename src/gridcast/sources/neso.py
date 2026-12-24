@@ -64,7 +64,8 @@ def parse_actual(payload: dict, now: datetime, live: bool) -> pl.DataFrame:
 
 def live(client, now: datetime) -> pl.DataFrame:
     forecast = get_json(client, f"{BASE}/{_iso(now)}/fw48h")
-    recent = get_json(client, f"{BASE}/{_iso(now - timedelta(hours=24))}/{_iso(now)}")
+    # Eight days, because the model also looks at the same time a week earlier.
+    recent = get_json(client, f"{BASE}/{_iso(now - timedelta(days=8))}/{_iso(now)}")
     return pl.concat([parse_forecast(forecast, now), parse_actual(recent, now, live=True)])
 
 

@@ -222,6 +222,11 @@ def main() -> int:
     spread.add_argument("--features", type=Path, help="default: <data>/features.parquet")
     spread.add_argument("--model", default="hybrid", help="model to put ranges around")
     spread.add_argument("--out", type=Path, default=Path("results/ranges.md"))
+    fit = commands.add_parser("train", help="train the live model (run backtest first)")
+    fit.add_argument("--features", type=Path, help="default: <data>/features.parquet")
+    fit.add_argument("--models", type=Path, default=Path("models"))
+    send = commands.add_parser("issue", help="forecast from the newest snapshot and save it")
+    send.add_argument("--models", type=Path, default=Path("models"))
     page = commands.add_parser("report", help="write the status page")
     page.add_argument("--out", type=Path, required=True, help="folder for index.html")
     test = commands.add_parser("check", help="check data quality")
@@ -256,6 +261,21 @@ def main() -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(ranges.report(result), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
+        return 0
+    if args.command == "train":
+        from . import live
+
+        table = pl.read_parquet(args.features or args.data / "features.parquet")
+        errors = pl.read_parquet(args.data / "backtest.parquet").select(
+            "step", error=pl.col("target") - pl.col("hybrid")
+        )
+        model = live.train(table, errors.drop_nulls(), now)
+        print(f"{model.save(args.models)}, outcomes until {model.trained_until:%Y-%m-%d %H:%M}")
+        return 0
+    if args.command == "issue":
+        from . import live
+
+        print(live.issue(args.data, args.models, now))
         return 0
     if args.command == "report":
         print(report.write(args.data, args.out, now))

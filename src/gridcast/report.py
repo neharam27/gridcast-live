@@ -43,8 +43,17 @@ def coverage(snapshots: list[datetime], now: datetime, started: datetime) -> lis
     return hours
 
 
-def summarise(data: pl.DataFrame, now: datetime, started: datetime | None = None) -> dict:
-    """Everything the page shows. `started` is the first snapshot ever saved."""
+def summarise(
+    data: pl.DataFrame,
+    now: datetime,
+    started: datetime | None = None,
+    issued: pl.DataFrame | None = None,
+    issued_count: int = 0,
+) -> dict:
+    """Everything the page shows.
+
+    `started` is the first snapshot ever saved, and `issued` is this project's newest forecast.
+    """
 
     def series(name: str) -> pl.DataFrame:
         return data.filter(pl.col("series").str.starts_with(name))
@@ -92,6 +101,16 @@ def summarise(data: pl.DataFrame, now: datetime, started: datetime | None = None
             {"at": at, "value": value}
             for at, value in latest.sort("valid_at").select("valid_at", "value").iter_rows()
         ],
+        "issued_at": None if issued is None else issued["issued_at"][0],
+        "issued_count": issued_count,
+        "issued": []
+        if issued is None
+        else [
+            {"at": at, "value": round(value, 1), "low": round(low, 1), "high": round(high, 1)}
+            for at, value, low, high in issued.sort("valid_at")
+            .select("valid_at", "forecast", "low_80", "high_80")
+            .iter_rows()
+        ],
     }
 
 
@@ -106,5 +125,8 @@ def write(root: Path, out: Path, now: datetime) -> Path:
     data = store.recent(root, now, hours=24 * DAYS)
     out.mkdir(parents=True, exist_ok=True)
     path = out / "index.html"
-    path.write_text(render(summarise(data, now, store.first_snapshot(root))), encoding="utf-8")
+    forecasts = store.forecast_files(root)
+    newest = pl.read_parquet(forecasts[-1]) if forecasts else None
+    summary = summarise(data, now, store.first_snapshot(root), newest, len(forecasts))
+    path.write_text(render(summary), encoding="utf-8")
     return path
