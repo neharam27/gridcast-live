@@ -215,6 +215,9 @@ def main() -> int:
     build.add_argument("--start", type=_day, required=True)
     build.add_argument("--end", type=_day, required=True)
     build.add_argument("--out", type=Path, help="default: <data>/features.parquet")
+    test = commands.add_parser("backtest", help="score the models on past data")
+    test.add_argument("--features", type=Path, help="default: <data>/features.parquet")
+    test.add_argument("--out", type=Path, default=Path("results/backtest.md"))
     page = commands.add_parser("report", help="write the status page")
     page.add_argument("--out", type=Path, required=True, help="folder for index.html")
     test = commands.add_parser("check", help="check data quality")
@@ -227,6 +230,17 @@ def main() -> int:
     if args.command == "features":
         out = args.out or args.data / "features.parquet"
         build_features(args.data, args.start, args.end, out)
+        return 0
+    if args.command == "backtest":
+        from . import backtest
+        from .models import MODELS
+
+        table = pl.read_parquet(args.features or args.data / "features.parquet")
+        predictions = backtest.run(table, MODELS)
+        predictions.write_parquet(args.data / "backtest.parquet")
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(backtest.report(predictions), encoding="utf-8", newline="\n")
+        print(args.out.read_text(encoding="utf-8"))
         return 0
     if args.command == "report":
         print(report.write(args.data, args.out, now))
