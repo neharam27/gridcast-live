@@ -40,3 +40,11 @@ def recent(root: Path, now: datetime, hours: int = 24) -> pl.DataFrame:
     files = [f for day in sorted(days) for f in sorted(root.glob(f"live/*/{day}/*.parquet"))]
     data = pl.read_parquet(files) if files else pl.DataFrame(schema=SCHEMA)
     return data.filter(pl.col("collected_at") >= since)
+
+
+def first_snapshot(root: Path, source: str = "neso") -> datetime | None:
+    """When live logging began, read from the oldest file name."""
+    oldest = min(root.glob(f"live/{source}/*/*.parquet"), default=None)
+    if oldest is None:
+        return None
+    return datetime.strptime(f"{oldest.parent.name} {oldest.stem}+0000", "%Y-%m-%d %H%M%S%z")

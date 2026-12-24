@@ -1,0 +1,110 @@
+"""Status page: how fresh the saved data is, which hours were missed, and any faults.
+
+Python works out the facts and the page draws them. The page is static, so it measures the age of
+the last snapshot in the reader's browser. Otherwise a stopped collector would still look healthy.
+"""
+
+import json
+from datetime import datetime, timedelta
+from importlib.resources import files
+from itertools import pairwise
+from pathlib import Path
+
+import polars as pl
+
+from . import quality, store
+from .schema import as_of
+
+DAYS = 7
+HOUR = timedelta(hours=1)
+FEEDS = {
+    "carbon_forecast": "NESO carbon forecast",
+    "carbon_actual": "NESO measured carbon",
+    "fuelinst_": "Elexon generation",
+    "wind_forecast": "Elexon wind forecast",
+    "demand_forecast": "Elexon demand forecast",
+    "wind_speed_100m": "Open-Meteo weather",
+}
+
+
+def _hour(moment: datetime) -> datetime:
+    return moment.replace(minute=0, second=0, microsecond=0)
+
+
+def coverage(snapshots: list[datetime], now: datetime, started: datetime) -> list[dict]:
+    """Was a snapshot saved in each hour? The current hour counts only once it has one."""
+    saved = {_hour(moment) for moment in snapshots}
+    hour = max(_hour(started), _hour(now) - timedelta(days=DAYS) + HOUR)
+    hours = []
+    while hour <= _hour(now):
+        if hour in saved or hour < _hour(now):
+            hours.append({"hour": hour, "saved": hour in saved})
+        hour += HOUR
+    return hours
+
+
+def summarise(data: pl.DataFrame, now: datetime, started: datetime | None = None) -> dict:
+    """Everything the page shows. `started` is the first snapshot ever saved."""
+
+    def series(name: str) -> pl.DataFrame:
+        return data.filter(pl.col("series").str.starts_with(name))
+
+    forecast = series("carbon_forecast")
+    snapshots = forecast["known_at"].unique().sort().to_list()
+    started = started or (snapshots[0] if snapshots else now)
+
+    feeds = []
+    for name, column, limit in [("carbon_forecast", "known_at", 1), *quality.FRESHNESS]:
+        newest = series(name)[column].max()
+        age = None if newest is None else (now - newest) / HOUR
+        feeds.append(
+            {
+                "name": FEEDS[name],
+                "newest": newest,
+                "age": age,
+                "limit": limit,
+                "ok": age is not None and age <= limit,
+            }
+        )
+
+    day = data.filter(pl.col("collected_at") >= now - timedelta(days=1))
+    actual = as_of(quality.clean(series("carbon_actual")), now)
+    values = dict(actual.select("valid_at", "value").iter_rows())
+    half = timedelta(minutes=30)
+    # The last 24 hours that could have been published, with missing readings kept as gaps.
+    end = max(values, default=None)
+    past = [end - half * i for i in range(47, -1, -1)] if end else []
+    latest = forecast.filter(pl.col("known_at") == snapshots[-1]) if snapshots else forecast
+
+    return {
+        "generated": now,
+        "started": started,
+        "last_snapshot": snapshots[-1] if snapshots else None,
+        "gaps": [{"start": a, "hours": (b - a) / HOUR} for a, b in pairwise([*snapshots, now])],
+        "hours": coverage(snapshots, now, started),
+        "feeds": feeds,
+        "issues": [
+            {"fatal": issue.fatal, "message": issue.message}
+            for issue in quality.check_live(day, now)
+        ],
+        "actual": [{"at": at, "value": values.get(at)} for at in past],
+        "forecast": [
+            {"at": at, "value": value}
+            for at, value in latest.sort("valid_at").select("valid_at", "value").iter_rows()
+        ],
+    }
+
+
+def render(summary: dict) -> str:
+    text = json.dumps(summary, default=lambda moment: moment.isoformat(), allow_nan=False)
+    template = files(__package__).joinpath("status.html").read_text(encoding="utf-8")
+    # "<" is escaped so that no value can close the script tag.
+    return template.replace("__SUMMARY__", text.replace("<", "\\u003c"))
+
+
+def write(root: Path, out: Path, now: datetime) -> Path:
+    data = store.recent(root, now, hours=24 * DAYS)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "index.html"
+    path.write_text(render(summarise(data, now, store.first_snapshot(root))), encoding="utf-8")
+    return path

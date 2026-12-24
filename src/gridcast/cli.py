@@ -10,7 +10,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import quality, store
+from . import quality, report, store
 from .http import make_client
 from .sources import elexon, neso, openmeteo
 
@@ -199,6 +199,8 @@ def main() -> int:
     sink = commands.add_parser("consume", parents=[streaming], help="copy the stream to DuckDB")
     sink.add_argument("--db", type=Path, help="default: <data>/gridcast.duckdb")
     sink.add_argument("--drain", action="store_true", help="stop once caught up")
+    page = commands.add_parser("report", help="write the status page")
+    page.add_argument("--out", type=Path, required=True, help="folder for index.html")
     test = commands.add_parser("check", help="check data quality")
     test.add_argument("--live", action="store_true", help="check the newest snapshots instead")
     test.add_argument("--start", type=_day)
@@ -206,6 +208,9 @@ def main() -> int:
     args = parser.parse_args()
 
     now = datetime.now(UTC).replace(microsecond=0)
+    if args.command == "report":
+        print(report.write(args.data, args.out, now))
+        return 0
     if args.command == "check" and args.live:
         return 0 if check_live(args.data, now) else 1
     if args.command in ("check", "status"):

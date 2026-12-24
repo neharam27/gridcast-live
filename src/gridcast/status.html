@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GridCast Live: data status</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --muted: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10);
+  --s1: #257de0; --s2: #f47230; --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --muted: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10);
+    --s1: #338ced; --s2: #e76624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 32px 16px 48px; }
+h1 { font-size: 26px; margin: 0; }
+h2 { font-size: 17px; margin: 0; }
+p { margin: 4px 0 0; }
+a { color: inherit; }
+.muted { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 18px; margin-top: 16px; }
+.banner { display: flex; gap: 12px; align-items: flex-start; }
+.icon { flex: none; width: 24px; height: 24px; border-radius: 50%; color: #fff;
+  display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+.icon.good { background: var(--good); }
+.icon.warning { background: var(--warning); color: #0b0b0b; }
+.icon.critical { background: var(--critical); }
+.icon.small { width: 18px; height: 18px; font-size: 11px; display: inline-grid;
+  margin-right: 8px; vertical-align: -3px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;
+  margin-top: 16px; }
+.tiles .card { margin: 0; }
+.value { font-size: 28px; font-weight: 600; line-height: 1.3; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0; color: var(--muted);
+  font-size: 13px; }
+.key { display: inline-block; width: 16px; height: 0; border-top: 2px solid; margin-right: 6px;
+  vertical-align: middle; }
+#chart { position: relative; }
+svg { display: block; width: 100%; }
+svg text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+svg:focus-visible { outline: 2px solid var(--s1); outline-offset: 4px; }
+.row { display: grid; grid-template-columns: 52px repeat(24, minmax(0, 1fr)) 64px; gap: 2px;
+  align-items: center; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.row .total { text-align: right; font-variant-numeric: tabular-nums; }
+.cell { height: 22px; border-radius: 3px; }
+.saved { background: var(--s1); }
+.missed { box-shadow: inset 0 0 0 1px var(--axis); }
+.cell.saved:hover, .cell.missed:hover { outline: 2px solid var(--ink); }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px;
+  vertical-align: -1px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 14px; }
+th, td { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--grid);
+  white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; }
+td.number, th.number { text-align: right; font-variant-numeric: tabular-nums; }
+ul { margin: 8px 0 0; padding: 0; list-style: none; }
+li { padding: 4px 0; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+details .scroll { max-height: 280px; overflow-y: auto; }
+#tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.18); z-index: 2; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GridCast Live: data status</h1>
+  <p class="muted">Is the data behind the forecasts arriving, complete and believable? All times
+    are UTC. <a href="https://github.com/neharam27/gridcast-live">About the project</a></p>
+  <section class="card banner" id="banner" aria-live="polite"></section>
+  <section class="tiles" id="tiles"></section>
+  <section class="card">
+    <h2>Carbon intensity</h2>
+    <p class="muted" id="chart-note"></p>
+    <div class="legend">
+      <span><span class="key" style="border-color:var(--s1)"></span>Measured</span>
+      <span><span class="key" style="border-color:var(--s2)"></span>NESO forecast</span>
+    </div>
+    <div id="chart"></div>
+    <details><summary>Show as a table</summary><div class="scroll" id="chart-table"></div></details>
+  </section>
+  <section class="card">
+    <h2>Hours with a saved snapshot</h2>
+    <p class="muted">NESO's live forecast cannot be downloaded later, so a missed hour stays
+      missed.</p>
+    <div class="legend">
+      <span><span class="swatch saved"></span>Saved</span>
+      <span><span class="swatch missed"></span>Missed</span>
+    </div>
+    <div id="hours"></div>
+  </section>
+  <section class="card">
+    <h2>Feeds at the last check</h2>
+    <p class="muted" id="feeds-note"></p>
+    <div class="scroll" id="feeds"></div>
+  </section>
+  <section class="card">
+    <h2>Problems at the last check</h2>
+    <ul id="issues"></ul>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<script type="application/json" id="data">__SUMMARY__</script>
+<script>
+const data = JSON.parse(document.getElementById("data").textContent);
+const HOUR = 3600e3;
+const $ = id => document.getElementById(id);
+const time = text => Date.parse(text);
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
+}
+function svg(tag, props, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(props)) node.setAttribute(name, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const format = options => {
+  const f = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options });
+  return t => f.format(t);
+};
+const day = format({ day: "numeric", month: "short" });
+const clock = format({ hour: "2-digit", minute: "2-digit" });
+const stamp = t => `${day(t)}, ${clock(t)}`;
+function duration(hours) {
+  const minutes = Math.max(0, Math.round(hours * 60));
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return `${Math.floor(minutes / 1440)} days`;
+}
+const icon = (kind, small) =>
+  el("span", { class: `icon ${kind}${small ? " small" : ""}`, "aria-hidden": "true" },
+    kind === "good" ? "✓" : "!");
+function table(headings, rows, numbers = []) {
+  const kind = i => (numbers.includes(i) ? { class: "number" } : {});
+  return el("table", {},
+    el("thead", {}, el("tr", {}, ...headings.map((h, i) => el("th", kind(i), h)))),
+    el("tbody", {}, ...rows.map(row => el("tr", {}, ...row.map((c, i) => el("td", kind(i), c))))));
+}
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// The age is worked out now, in the browser, so a stopped collector is noticed.
+function drawAge() {
+  const last = data.last_snapshot && time(data.last_snapshot);
+  const age = last ? (Date.now() - last) / HOUR : Infinity;
+  const fatal = data.issues.some(issue => issue.fatal);
+  let kind = "good", title = "Data is arriving normally", text = "The last check found no problems.";
+  if (!last) {
+    [kind, title, text] = ["critical", "No snapshot in the last 7 days", "Collection has stopped."];
+  } else if (age > 24) {
+    [kind, title, text] = ["critical", `No snapshot for ${duration(age)}`,
+      "Collection has probably stopped."];
+  } else if (fatal) {
+    [kind, title, text] = ["critical", "The last run did not save NESO's full forecast",
+      "Details are listed under Problems."];
+  } else if (age > 2) {
+    [kind, title, text] = ["warning", `Collection is behind: last snapshot ${duration(age)} ago`,
+      "Snapshots are meant to be hourly. GitHub's timer sometimes delays or skips them."];
+  } else if (data.issues.length) {
+    [kind, title, text] = ["warning", `Data is arriving, with ${plural(data.issues.length, "problem")}`,
+      "Details are listed under Problems."];
+  }
+  $("banner").replaceChildren(icon(kind), el("div", {}, el("h2", {}, title),
+    el("p", { class: "muted" }, text)));
+
+  const saved = data.hours.filter(h => h.saved).length;
+  const longest = data.gaps.reduce((a, b) => (b.hours > a.hours ? b : a), { hours: 0 });
+  const since = data.hours.length ? `since ${stamp(time(data.hours[0].hour))}` : "";
+  const tile = (label, value, note) => el("div", { class: "card" }, el("div", { class: "muted" }, label),
+    el("div", { class: "value" }, value), el("div", { class: "muted" }, note));
+  $("tiles").replaceChildren(
+    tile("Last snapshot", last ? `${duration(age)} ago` : "None", last ? stamp(last) : ""),
+    tile("Hours saved", `${saved} of ${data.hours.length}`, since),
+    tile("Longest gap", longest.hours ? duration(longest.hours) : "None",
+      longest.start ? `from ${stamp(time(longest.start))}` : ""),
+    tile("Problems", String(data.issues.length), `at ${stamp(time(data.generated))}`));
+}
+
+const tip = $("tip");
+function showTip(x, y, title, lines) {
+  tip.replaceChildren(el("div", { class: "muted" }, title), ...lines.map(([color, value, label]) =>
+    el("div", {}, ...(color ? [el("span", { class: "key", style: `border-color:${color}` })] : []),
+      el("strong", {}, value), ` ${label}`)));
+  tip.hidden = false;
+  const box = tip.getBoundingClientRect();
+  tip.style.left = `${Math.min(x + 14, innerWidth - box.width - 8)}px`;
+  tip.style.top = `${Math.max(8, y - box.height - 12)}px`;
+}
+const hideTip = () => { tip.hidden = true; };
+
+function drawChart() {
+  const box = $("chart");
+  const parse = rows => rows.map(r => ({ at: time(r.at), value: r.value }));
+  const actual = parse(data.actual), forecast = parse(data.forecast);
+  const known = [...actual, ...forecast].filter(p => p.value !== null);
+  if (!known.length) { box.replaceChildren(el("p", {}, "No readings to show.")); return; }
+
+  const width = box.clientWidth, height = 280, left = 40, right = 12, top = 24, bottom = 40;
+  const start = Math.min(...known.map(p => p.at)), end = Math.max(...known.map(p => p.at));
+  const highest = Math.max(...known.map(p => p.value));
+  const step = [10, 20, 25, 50, 100, 200].find(s => highest / s <= 5) || 200;
+  const limit = Math.ceil(highest / step) * step;
+  const x = t => left + (t - start) / (end - start || 1) * (width - left - right);
+  const y = v => height - bottom - v / limit * (height - top - bottom);
+  const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", tabindex: "0",
+    "aria-label": "Measured carbon intensity and NESO's latest forecast. Use the arrow keys to read values." });
+
+  root.append(svg("text", { x: 0, y: 12 }, "gCO2/kWh"));
+  for (let v = 0; v <= limit; v += step) {
+    root.append(svg("line", { x1: left, x2: width - right, y1: y(v), y2: y(v),
+      stroke: v ? "var(--grid)" : "var(--axis)" }));
+    root.append(svg("text", { x: left - 8, y: y(v) + 4, "text-anchor": "end" }, v));
+  }
+  const spacing = (width < 560 ? 24 : 12) * HOUR;
+  for (let t = Math.ceil(start / spacing) * spacing; t <= end; t += spacing) {
+    if (x(t) < left + 16 || x(t) > width - 24) continue;
+    root.append(svg("text", { x: x(t), y: height - 22, "text-anchor": "middle" }, clock(t)));
+    root.append(svg("text", { x: x(t), y: height - 6, "text-anchor": "middle" }, day(t)));
+  }
+  const draw = (points, color) => {
+    let path = "", open = false;
+    points.forEach((p, i) => {
+      if (p.value === null) { open = false; return; }
+      path += `${open ? "L" : "M"}${x(p.at).toFixed(1)},${y(p.value).toFixed(1)}`;
+      const next = points[i + 1];
+      // A single reading between two gaps would otherwise be invisible.
+      if (!open && (!next || next.value === null)) path += "h0.01";
+      open = true;
+    });
+    root.append(svg("path", { d: path, fill: "none", stroke: color, "stroke-width": 2,
+      "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  };
+  draw(actual, "var(--s1)");
+  draw(forecast, "var(--s2)");
+
+  const cross = svg("line", { y1: top, y2: height - bottom, stroke: "var(--muted)", visibility: "hidden" });
+  root.append(cross);
+  const times = [...new Set([...actual, ...forecast].map(p => p.at))].sort((a, b) => a - b);
+  let index = times.length - 1;
+  const show = (i, clientY) => {
+    index = Math.max(0, Math.min(times.length - 1, i));
+    const at = times[index], lines = [];
+    for (const [points, color, label] of [[actual, "var(--s1)", "measured"], [forecast, "var(--s2)", "forecast"]]) {
+      const point = points.find(p => p.at === at);
+      if (point) lines.push([color, point.value === null ? "Missing" : point.value, label]);
+    }
+    cross.setAttribute("x1", x(at)); cross.setAttribute("x2", x(at));
+    cross.setAttribute("visibility", "visible");
+    const rect = root.getBoundingClientRect();
+    showTip(rect.left + x(at), clientY ?? rect.top + 80, stamp(at), lines);
+  };
+  const hide = () => { hideTip(); cross.setAttribute("visibility", "hidden"); };
+  root.addEventListener("pointermove", event => {
+    const at = start + (event.clientX - root.getBoundingClientRect().left - left)
+      / (width - left - right) * (end - start);
+    let best = 0;
+    times.forEach((t, i) => { if (Math.abs(t - at) < Math.abs(times[best] - at)) best = i; });
+    show(best, event.clientY);
+  });
+  root.addEventListener("pointerleave", hide);
+  root.addEventListener("focus", () => show(index));
+  root.addEventListener("blur", hide);
+  root.addEventListener("keydown", event => {
+    const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (move) { event.preventDefault(); show(index + move); }
+  });
+  box.replaceChildren(root);
+}
+
+function drawTables() {
+  $("chart-note").textContent = data.last_snapshot
+    ? `The latest 24 hours of measurements, then the forecast saved at ${stamp(time(data.last_snapshot))}. Breaks are missing readings.`
+    : "";
+  const cells = (rows, label) => rows.map(r =>
+    [stamp(time(r.at)), label, r.value === null ? "Missing" : String(r.value)]);
+  $("chart-table").append(table(["Half-hour from", "Type", "gCO2/kWh"],
+    [...cells(data.actual, "Measured"), ...cells(data.forecast, "NESO forecast")], [2]));
+
+  $("feeds-note").textContent = `Ages are as they were at ${stamp(time(data.generated))}.`;
+  $("feeds").append(table(["Feed", "Status", "Newest", "Age", "Limit"], data.feeds.map(feed => [
+    feed.name,
+    el("span", {}, icon(feed.ok ? "good" : "warning", true), feed.ok ? "Fresh" : feed.newest ? "Late" : "No data"),
+    feed.newest ? stamp(time(feed.newest)) : "-",
+    feed.age === null ? "-" : duration(feed.age),
+    `${feed.limit} h`]), [3, 4]));
+
+  $("issues").append(...(data.issues.length
+    ? data.issues.map(i => el("li", {}, icon(i.fatal ? "critical" : "warning", true), i.message))
+    : [el("li", {}, icon("good", true), "None found")]));
+}
+
+function drawHours() {
+  const days = new Map();
+  for (const h of data.hours) {
+    const at = time(h.hour), key = day(at);
+    if (!days.has(key)) days.set(key, new Map());
+    days.get(key).set(new Date(at).getUTCHours(), { at, saved: h.saved });
+  }
+  const head = el("div", { class: "row", "aria-hidden": "true" }, el("span"));
+  for (let h = 0; h < 24; h++) head.append(el("span", {}, h % 6 ? "" : String(h).padStart(2, "0")));
+  $("hours").append(head);
+  for (const [name, hours] of [...days].reverse()) {
+    const saved = [...hours.values()].filter(h => h.saved).length;
+    const row = el("div", { class: "row", role: "img",
+      "aria-label": `${name}: ${saved} of ${hours.size} hours saved` }, el("span", {}, name));
+    for (let h = 0; h < 24; h++) {
+      const hour = hours.get(h);
+      const cell = el("span", { class: `cell ${hour ? (hour.saved ? "saved" : "missed") : ""}` });
+      if (hour) {
+        cell.addEventListener("pointermove", event => showTip(event.clientX, event.clientY,
+          `${name}, ${clock(hour.at)} to ${clock(hour.at + HOUR)}`, [[null, hour.saved ? "Saved" : "Missed", ""]]));
+        cell.addEventListener("pointerleave", hideTip);
+      }
+      row.append(cell);
+    }
+    row.append(el("span", { class: "total" }, `${saved} of ${hours.size}`));
+    $("hours").append(row);
+  }
+}
+
+drawAge(); drawTables(); drawHours(); drawChart();
+setInterval(drawAge, 60e3);
+let drawn = innerWidth;
+addEventListener("resize", () => { if (innerWidth !== drawn) { drawn = innerWidth; drawChart(); } });
+</script>
+</body>
+</html>

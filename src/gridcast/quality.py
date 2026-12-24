@@ -36,6 +36,16 @@ MAIN_FUELS = ("nuclear", "biomass", "wind", "ccgt")
 MAIN_FUEL_RATIO = 0.9
 OUTAGE_MEMORY = timedelta(hours=3)  # after this long, accept the lower level as real
 
+# How old each live feed may be when a snapshot is saved: series prefix, time measured, hours.
+# `known_at` is when a forecast was issued; `valid_at` is the newest period that was measured.
+FRESHNESS = [
+    ("carbon_actual", "valid_at", 3),
+    ("fuelinst_", "valid_at", 1),
+    ("wind_forecast", "known_at", 6),  # issued every 3-5 hours
+    ("demand_forecast", "known_at", 2),
+    ("wind_speed_100m", "known_at", 1),
+]
+
 HALF_HOURLY = ["carbon_actual", "fuelhh_ccgt", "fuelhh_nuclear", "fuelhh_wind"]
 ROW = [*KEY, "known_at"]
 FINDING = SCHEMA | {"check": pl.String, "detail": pl.String}
@@ -135,14 +145,6 @@ def check_live(data: pl.DataFrame, now: datetime) -> list[Issue]:
     def series(name: str) -> pl.DataFrame:
         return data.filter(pl.col("series").str.starts_with(name))
 
-    def age(name: str, column: str, limit_hours: float) -> None:
-        newest = series(name)[column].max()
-        if newest is None:
-            issues.append(Issue(False, f"{name}: no data"))
-        elif now - newest > timedelta(hours=limit_hours):
-            hours = (now - newest) / timedelta(hours=1)
-            issues.append(Issue(False, f"{name}: {hours:.1f}h old (limit {limit_hours}h)"))
-
     forecast = series("carbon_forecast")
     snapshots = forecast["known_at"].unique().sort()
     if snapshots.is_empty() or now - snapshots[-1] > timedelta(hours=1):
@@ -158,11 +160,13 @@ def check_live(data: pl.DataFrame, now: datetime) -> list[Issue]:
             hours = gap / timedelta(hours=1)
             issues.append(Issue(False, f"logging gap: {hours:.1f}h since the previous snapshot"))
 
-    age("carbon_actual", "valid_at", 3)
-    age("fuelinst_", "valid_at", 1)
-    age("wind_forecast", "known_at", 6)  # issued every 3-5 hours
-    age("demand_forecast", "known_at", 2)
-    age("wind_speed_100m", "known_at", 1)
+    for name, column, limit in FRESHNESS:
+        newest = series(name)[column].max()
+        if newest is None:
+            issues.append(Issue(False, f"{name}: no data"))
+        elif now - newest > timedelta(hours=limit):
+            hours = (now - newest) / timedelta(hours=1)
+            issues.append(Issue(False, f"{name}: {hours:.1f}h old (limit {limit}h)"))
 
     bad = bad_values(data)
     counts = bad.group_by("check", "series").agg(pl.len(), pl.col("value").last())
