@@ -1,4 +1,6 @@
-"""Forecasting models. Each takes training rows and rows to predict, and returns predictions."""
+"""Forecasting models. `MODELS` maps names to functions of training rows and rows to predict."""
+
+from dataclasses import dataclass
 
 import lightgbm as lgb
 import numpy as np
@@ -34,27 +36,45 @@ def _design(table: pl.DataFrame) -> np.ndarray:
     return table.select(*(pl.col(name).cast(pl.Float64) for name in plain), *waves).to_numpy()
 
 
-def linear(train: pl.DataFrame, test: pl.DataFrame, penalty: float = 1.0) -> np.ndarray:
-    """Ridge regression, fitted separately for each three hours ahead."""
-    result = np.full(test.height, np.nan)
-    train_block, test_block = (t["step"].to_numpy() // 6 for t in (train, test))
-    train_x, test_x, y = _design(train), _design(test), train["target"].to_numpy()
-    for block in np.unique(test_block):
-        rows, wanted = train_block == block, test_block == block
-        x = train_x[rows]
+STEPS_PER_BLOCK = 6  # one linear model for each three hours ahead
+
+
+@dataclass
+class Linear:
+    """Fitted ridge regressions, one per block of steps."""
+
+    blocks: dict[int, dict[str, np.ndarray]]
+
+    def predict(self, table: pl.DataFrame) -> np.ndarray:
+        x, block = _design(table), table["step"].to_numpy() // STEPS_PER_BLOCK
+        result = np.full(table.height, np.nan)
+        for key in np.unique(block):
+            fit, rows = self.blocks[int(key)], block == key
+            # A missing input becomes the training mean.
+            scaled = np.nan_to_num((x[rows] - fit["mean"]) / fit["spread"])
+            result[rows] = scaled @ fit["weights"] + fit["centre"]
+        return result
+
+
+def fit_linear(train: pl.DataFrame, penalty: float = 1.0) -> Linear:
+    x_all, y_all = _design(train), train["target"].to_numpy()
+    block, blocks = train["step"].to_numpy() // STEPS_PER_BLOCK, {}
+    for key in np.unique(block):
+        x, y = x_all[block == key], y_all[block == key]
         known = ~np.isnan(x)
         count = np.maximum(known.sum(axis=0), 1)
         mean = np.where(known, x, 0).sum(axis=0) / count
         spread = np.sqrt((np.where(known, x - mean, 0) ** 2).sum(axis=0) / count)
         spread[spread < 1e-9] = 1
+        x, centre = np.nan_to_num((x - mean) / spread), y.mean()
+        weights = np.linalg.solve(x.T @ x + penalty * np.eye(x.shape[1]), x.T @ (y - centre))
+        fit = {"mean": mean, "spread": spread, "weights": weights, "centre": np.array(centre)}
+        blocks[int(key)] = fit
+    return Linear(blocks)
 
-        def scale(values, mean=mean, spread=spread):
-            return np.nan_to_num((values - mean) / spread)  # a missing input becomes the mean
 
-        x, centre = scale(x), y[rows].mean()
-        weights = np.linalg.solve(x.T @ x + penalty * np.eye(x.shape[1]), x.T @ (y[rows] - centre))
-        result[wanted] = scale(test_x[wanted]) @ weights + centre
-    return result
+def linear(train: pl.DataFrame, test: pl.DataFrame) -> np.ndarray:
+    return fit_linear(train).predict(test)
 
 
 LIGHTGBM = {
@@ -73,24 +93,45 @@ LIGHTGBM = {
 }
 
 
-def lightgbm(train: pl.DataFrame, test: pl.DataFrame, rounds: int = 400) -> np.ndarray:
+def _matrix(table: pl.DataFrame, names: list[str]) -> np.ndarray:
+    return table.select(names).cast(pl.Float32).to_numpy()
+
+
+def fit_trees(train: pl.DataFrame, rounds: int = 400) -> lgb.Booster:
     names = inputs(train)
-    x = train.select(names).cast(pl.Float32).to_numpy()
-    data = lgb.Dataset(x, train["target"].to_numpy(), feature_name=names)
-    model = lgb.train(LIGHTGBM, data, rounds)
-    return model.predict(test.select(names).cast(pl.Float32).to_numpy())
+    data = lgb.Dataset(_matrix(train, names), train["target"].to_numpy(), feature_name=names)
+    return lgb.train(LIGHTGBM, data, rounds)
 
 
-def hybrid(train: pl.DataFrame, test: pl.DataFrame, rounds: int = 400) -> np.ndarray:
+def lightgbm(train: pl.DataFrame, test: pl.DataFrame, rounds: int = 400) -> np.ndarray:
+    return fit_trees(train, rounds).predict(_matrix(test, inputs(train)))
+
+
+@dataclass
+class Hybrid:
     """A linear forecast, with LightGBM correcting its errors.
 
     Trees average over similar cases, so alone they follow the latest reading poorly and cannot go
     beyond levels seen in training. The linear part does both.
     """
-    fitted = linear(train, pl.concat([train.drop("target"), test], how="diagonal"))
-    in_sample, forecast = fitted[: train.height], fitted[train.height :]
-    errors = train.with_columns(target=pl.col("target") - pl.Series(in_sample))
-    return forecast + lightgbm(errors, test, rounds)
+
+    inputs: list[str]
+    linear: Linear
+    trees: lgb.Booster
+
+    def predict(self, table: pl.DataFrame) -> np.ndarray:
+        table = table.select(self.inputs)  # fixes the column order, and fails if one is absent
+        return self.linear.predict(table) + self.trees.predict(_matrix(table, self.inputs))
+
+
+def fit_hybrid(train: pl.DataFrame, rounds: int = 400) -> Hybrid:
+    line = fit_linear(train)
+    errors = train.with_columns(target=pl.col("target") - pl.Series(line.predict(train)))
+    return Hybrid(inputs(train), line, fit_trees(errors, rounds))
+
+
+def hybrid(train: pl.DataFrame, test: pl.DataFrame, rounds: int = 400) -> np.ndarray:
+    return fit_hybrid(train, rounds).predict(test)
 
 
 MODELS = {
