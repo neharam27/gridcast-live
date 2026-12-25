@@ -160,3 +160,15 @@ def test_columns_do_not_depend_on_which_series_are_present():
 def test_origins_are_every_six_hours():
     times = origins(datetime(2026, 7, 1, tzinfo=UTC), datetime(2026, 7, 3, tzinfo=UTC))
     assert [t.hour for t in times] == [0, 6, 12, 18] * 2
+
+
+def test_holidays_count_as_sundays_in_local_time():
+    # Christmas Eve 2025 is a Wednesday and Christmas Day a Thursday.
+    evening = datetime(2025, 12, 24, 23, tzinfo=UTC)
+    table = build(world(), [evening], 4)
+    assert table["weekday"].to_list() == [3, 3, 7, 7]
+    assert table["festive"].to_list() == [1] * 4
+    # In summer time, Monday 25 August 2025 starts at 23:00 UTC on the day before.
+    table = build(world(), [datetime(2025, 8, 25, 22, tzinfo=UTC)], 4)
+    assert table["weekday"].to_list() == [7, 7, 2, 2]
+    assert table["festive"].to_list() == [0] * 4

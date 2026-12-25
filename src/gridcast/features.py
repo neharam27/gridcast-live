@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 
 import polars as pl
 
+from .holidays import SUNDAY, is_festive, is_holiday
 from .quality import clean
 from .schema import SCHEMA
 from .sources.openmeteo import SITES, VARIABLES
@@ -128,8 +129,12 @@ def build(data: pl.DataFrame, issue_times: list[datetime], steps: int = STEPS) -
     local = pl.col("valid_at").dt.convert_time_zone("Europe/London")
     table = table.with_columns(
         local_hour=local.dt.hour() + local.dt.minute() / 60,
-        weekday=local.dt.weekday(),
+        # A holiday counts as a Sunday. There are too few to learn a pattern of their own.
+        weekday=pl.when(is_holiday(local.dt.date()))
+        .then(pl.lit(SUNDAY, pl.Int8))
+        .otherwise(local.dt.weekday()),
         month=local.dt.month(),
+        festive=is_festive(local.dt.date()).cast(pl.Int8),
     )
 
     valid, hour = pl.col("valid_at"), pl.col("valid_at").dt.truncate("1h")
