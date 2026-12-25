@@ -227,6 +227,7 @@ def main() -> int:
     fit.add_argument("--models", type=Path, default=Path("models"))
     send = commands.add_parser("issue", help="forecast from the newest snapshot and save it")
     send.add_argument("--models", type=Path, default=Path("models"))
+    commands.add_parser("score", help="score the live forecasts against NESO's")
     page = commands.add_parser("report", help="write the status page")
     page.add_argument("--out", type=Path, required=True, help="folder for index.html")
     test = commands.add_parser("check", help="check data quality")
@@ -276,6 +277,11 @@ def main() -> int:
         from . import live
 
         print(live.issue(args.data, args.models, now))
+        return 0
+    if args.command == "score":
+        from . import scoreboard
+
+        print(scoreboard.report(scoreboard.summary(scoreboard.load(args.data, now))), end="")
         return 0
     if args.command == "report":
         print(report.write(args.data, args.out, now))

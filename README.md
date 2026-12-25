@@ -121,6 +121,19 @@ result to the [`data` branch](https://github.com/neharam27/gridcast-live/tree/da
   issued every hour, and with fresher weather forecasts. Live scores will show whether that matters.
 - **Known limit:** the model does not know about public holidays.
 
+### How live forecasts are scored
+
+These rules were committed on 25 December 2026, before any live score had been computed.
+
+- **Same moment:** each forecast is compared with the NESO forecast saved in the same snapshot, on the
+  half-hours both cover. Only the first forecast in each clock hour counts.
+- **Same outcome:** both are measured against NESO's published reading. NESO revises readings slightly for a
+  day or two, so scores use the latest one and freeze it 48 hours after the half-hour ends.
+- **Measure:** mean absolute error, overall and by hours ahead. For the ranges, how often they held.
+- **No early winner:** none is named until there are eight weeks of forecasts. After that, the difference is
+  given with a 95% interval that resamples whole weeks.
+- **Nothing is dropped:** misses stay in, including any caused by the holidays the model does not know about.
+
 ## Streaming
 
 ```
