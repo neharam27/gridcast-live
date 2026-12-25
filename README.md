@@ -124,6 +124,34 @@ hybrid's own errors in earlier months, and scored from April 2025 to June 2026
 
 `gridcast ranges` reproduces this from the backtest in about two minutes.
 
+## Pretrained models
+
+Can a model that has never been trained on this problem compete? Amazon's [Chronos-3](https://huggingface.co/amazon/chronos-3-base)
+and [Chronos-2](https://huggingface.co/amazon/chronos-2) were each given six weeks of history and asked to
+continue it, from February 2025 to June 2026 ([full table](results/zeroshot.md)):
+
+| Mean absolute error in gCO2/kWh | Carbon readings only | With demand, wind, weather and calendar |
+|---|---:|---:|
+| **Chronos-3 base** (473M parameters) | 32.1 | **15.1** |
+| Chronos-3 small (156M) | 32.4 | 15.6 |
+| Chronos-2 (120M) | 33.3 | 17.7 |
+| Trained hybrid, for comparison | - | 16.8 |
+
+- **Extra information decides it.** Without it, every pretrained model has about twice the hybrid's error.
+  With it, errors fall by 47% to 53%. The study this project extends used no such inputs.
+- **Chronos-3 beats the trained hybrid**, by 9.7% for base (95% interval 5.5 to 13.9) and 6.7% for small (2.0 to
+  11.2). It leads at every lead time, most of all in the first six hours (9.1 against 12.7).
+- **Chronos-2 does not**: its error is 5.7% higher than the hybrid's (0.3 to 11.4).
+- **Its ranges are narrower but slightly overconfident:** base's 80% range held 75.7% of the time.
+- **No sharing within a batch.** By default Chronos-3 lets the series in a batch inform each other. In a
+  backtest these are different issue times, so earlier forecasts would see later data. It is switched off.
+- **Limits:** Amazon states that Chronos-3 saw no data after 15 January 2025, which cannot be checked here.
+  Six variants were tried, so the best one's lead may be slightly flattering. The holdout is still unused.
+
+To reproduce, run `uv sync --extra foundation`, then `gridcast zeroshot amazon/chronos-3-base` for each model
+(with `--no-covariates` for the first column) and `gridcast compare`. All six took about 25 minutes on a laptop
+graphics card with 4 GB.
+
 ## Live forecasts
 
 After each hourly snapshot, `gridcast issue` forecasts the next 48 hours from that snapshot and commits the
@@ -264,6 +292,7 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Hourly live forecasts, saved before the outcome
 - [x] Live scoring against NESO, with rules set in advance
 - [x] Bank holidays and the Christmas period
-- [ ] Chronos-2 with covariates
+- [x] Chronos-2 and Chronos-3, without and with covariates
+- [ ] Chronos-3 in the live forecasts
 - [ ] Adaptive conformal intervals and drift detection
 - [ ] Fuller public dashboard and EV-charging scheduler
