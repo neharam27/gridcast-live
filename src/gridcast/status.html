@@ -37,7 +37,7 @@ a { color: inherit; }
 .icon.critical { background: var(--critical); }
 .icon.small { width: 18px; height: 18px; font-size: 11px; display: inline-grid;
   margin-right: 8px; vertical-align: -3px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;
   margin-top: 16px; }
 .tiles .card { margin: 0; }
 .value { font-size: 28px; font-weight: 600; line-height: 1.3; }
@@ -91,6 +91,12 @@ details .scroll { max-height: 280px; overflow-y: auto; }
     </div>
     <div id="chart"></div>
     <details><summary>Show as a table</summary><div class="scroll" id="chart-table"></div></details>
+  </section>
+  <section class="card">
+    <h2>Scores so far</h2>
+    <p class="muted" id="scores-note"></p>
+    <div class="scroll" id="scores"></div>
+    <p class="muted" id="scores-verdict"></p>
   </section>
   <section class="card">
     <h2>Hours with a saved snapshot</h2>
@@ -189,6 +195,8 @@ function drawAge() {
     tile("Last snapshot", last ? `${duration(age)} ago` : "None", last ? stamp(last) : ""),
     tile("Forecasts issued", String(data.issued_count),
       data.issued_at ? `latest ${stamp(time(data.issued_at))}` : "none yet"),
+    tile("Average error so far", data.scores ? data.scores.all.ours.toFixed(1) : "None yet",
+      data.scores ? `gCO2/kWh. NESO: ${data.scores.all.neso.toFixed(1)}` : "waiting for readings"),
     tile("Hours saved", `${saved} of ${data.hours.length}`, since),
     tile("Longest gap", longest.hours ? duration(longest.hours) : "None",
       longest.start ? `from ${stamp(time(longest.start))}` : ""),
@@ -319,6 +327,27 @@ function drawTables() {
     : [el("li", {}, icon("good", true), "None found")]));
 }
 
+function drawScores() {
+  const s = data.scores;
+  if (!s) { $("scores-note").textContent = "No forecast can be scored yet."; return; }
+  $("scores-note").textContent = `Average distance from the measured value, in gCO2/kWh; lower is better. `
+    + `${plural(s.forecasts, "forecast")} issued since ${stamp(time(s.first))}, covering `
+    + `${plural(s.half_hours, "half-hour")} up to ${stamp(time(s.last))}. ${Math.round(100 * s.final)}% of `
+    + "readings are final.";
+  const percent = share => `${Math.round(100 * share)}%`;
+  const line = (label, b) => [label, b.ours.toFixed(1), b.neso.toFixed(1), percent(b.held_80),
+    percent(b.held_95), b.count.toLocaleString("en-GB")];
+  $("scores").append(table(["Hours ahead", "GridCast", "NESO", "80% range held", "95% range held", "Comparisons"],
+    [...s.leads.map(b => line(`${b.hours_ahead} to ${b.hours_ahead + 6}`, b)), line("All", s.all)],
+    [1, 2, 3, 4, 5]));
+  const rules = el("a", { href: "https://github.com/neharam27/gridcast-live#how-live-forecasts-are-scored" },
+    "How scoring works");
+  $("scores-verdict").append(s.gain
+    ? `GridCast's error is ${Math.abs(s.gain[0]).toFixed(1)}% ${s.gain[0] >= 0 ? "lower" : "higher"} than NESO's. `
+      + `The cut in error is between ${s.gain[1].toFixed(1)}% and ${s.gain[2].toFixed(1)}%, with 95% confidence. `
+    : `Too early to name a winner: that needs ${s.weeks_needed} weeks of forecasts. `, rules);
+}
+
 function drawHours() {
   const days = new Map();
   for (const h of data.hours) {
@@ -348,7 +377,7 @@ function drawHours() {
   }
 }
 
-drawAge(); drawTables(); drawHours(); drawChart();
+drawAge(); drawTables(); drawScores(); drawHours(); drawChart();
 setInterval(drawAge, 60e3);
 let drawn = innerWidth;
 addEventListener("resize", () => { if (innerWidth !== drawn) { drawn = innerWidth; drawChart(); } });

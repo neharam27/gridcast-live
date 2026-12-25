@@ -49,10 +49,12 @@ def summarise(
     started: datetime | None = None,
     issued: pl.DataFrame | None = None,
     issued_count: int = 0,
+    scores: dict | None = None,
 ) -> dict:
     """Everything the page shows.
 
     `started` is the first snapshot ever saved, and `issued` is this project's newest forecast.
+    `scores` comes from `scoreboard.summary`.
     """
 
     def series(name: str) -> pl.DataFrame:
@@ -103,6 +105,7 @@ def summarise(
         ],
         "issued_at": None if issued is None else issued["issued_at"][0],
         "issued_count": issued_count,
+        "scores": scores,
         "issued": []
         if issued is None
         else [
@@ -127,6 +130,11 @@ def write(root: Path, out: Path, now: datetime) -> Path:
     path = out / "index.html"
     forecasts = store.forecast_files(root)
     newest = pl.read_parquet(forecasts[-1]) if forecasts else None
-    summary = summarise(data, now, store.first_snapshot(root), newest, len(forecasts))
+    scores = None
+    if forecasts:
+        from . import scoreboard  # needs the "model" extra, which the page otherwise does not
+
+        scores = scoreboard.summary(scoreboard.load(root, now))
+    summary = summarise(data, now, store.first_snapshot(root), newest, len(forecasts), scores)
     path.write_text(render(summary), encoding="utf-8")
     return path

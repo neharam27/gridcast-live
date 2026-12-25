@@ -3,11 +3,13 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 import polars as pl
 import pytest
+from test_report import embedded
 
 pytest.importorskip("lightgbm")
 
 from gridcast import cli, store
 from gridcast.live import FORECAST
+from gridcast.report import write
 from gridcast.schema import SCHEMA, frame
 from gridcast.scoreboard import WEEKS_NEEDED, load, outcomes, pairs, report, summary
 
@@ -144,4 +146,6 @@ def test_score_command_reads_saved_files(tmp_path, capsys, monkeypatch):
     store.write(frame([actual(115)]), store.live_path(tmp_path, "neso", seen))
     monkeypatch.setattr("sys.argv", ["gridcast", "--data", str(tmp_path), "score"])
     assert cli.main() == 0
+    page = write(tmp_path, tmp_path / "site", LATE).read_text(encoding="utf-8")
+    assert embedded(page)["scores"]["all"]["ours"] == 15
     assert "| All | 15.0 | 15.0 | 0% | 100% | 1 |" in capsys.readouterr().out

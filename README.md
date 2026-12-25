@@ -3,8 +3,8 @@
 Live 48-hour carbon-intensity forecasts for the Great Britain power grid, issued before
 the outcome is known and scored in public against the grid operator's own forecast.
 
-> **Status:** forecasts are issued every hour, before the outcome is known, and saved publicly. Too few have
-> been completed to score yet. Backtest results are below.
+> **Status:** forecasts are issued every hour, before the outcome is known, and saved publicly. They are
+> scored against NESO as readings arrive, though it is too early to name a winner. Backtest results are below.
 >
 > **[See the latest forecast and data status](https://neharam27.github.io/gridcast-live/)**
 
@@ -123,6 +123,9 @@ result to the [`data` branch](https://github.com/neharam27/gridcast-live/tree/da
 
 ### How live forecasts are scored
 
+Current scores are on [the live page](https://neharam27.github.io/gridcast-live/). To compute them, run
+`uv run --extra model gridcast --data DIR score` on a copy of the `data` branch.
+
 These rules were committed on 25 December 2026, before any live score had been computed.
 
 - **Same moment:** each forecast is compared with the NESO forecast saved in the same snapshot, on the
@@ -240,6 +243,7 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Baselines and rolling-origin backtest
 - [x] Forecast ranges, not just single values
 - [x] Hourly live forecasts, saved before the outcome
+- [x] Live scoring against NESO, with rules set in advance
 - [ ] Chronos-2 with covariates
 - [ ] Adaptive conformal intervals and drift detection
-- [ ] Public scoreboard and EV-charging scheduler
+- [ ] Fuller public dashboard and EV-charging scheduler

@@ -104,6 +104,7 @@ def test_issue_saves_once_and_shows_on_the_page(model, tmp_path):
 
     summary = embedded(write(root, tmp_path / "site", NOW).read_text(encoding="utf-8"))
     assert summary["issued_count"] == 1
+    assert summary["scores"] is None  # nothing has happened yet
     assert len(summary["issued"]) == 96
     assert summary["issued_at"] == NOW.isoformat()
 
