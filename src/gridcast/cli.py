@@ -222,6 +222,13 @@ def main() -> int:
     spread.add_argument("--features", type=Path, help="default: <data>/features.parquet")
     spread.add_argument("--model", default="hybrid", help="model to put ranges around")
     spread.add_argument("--out", type=Path, default=Path("results/ranges.md"))
+    zero = commands.add_parser("zeroshot", help="forecast past data with a pretrained model")
+    zero.add_argument("name", help="Hugging Face name, such as amazon/chronos-3-small")
+    zero.add_argument("--no-covariates", action="store_true", help="use past carbon readings only")
+    zero.add_argument("--every", type=int, default=1, help="use one issue time in this many")
+    zero.add_argument("--batch", type=int, default=64)
+    against = commands.add_parser("compare", help="compare zero-shot forecasts with the hybrid")
+    against.add_argument("--out", type=Path, default=Path("results/zeroshot.md"))
     fit = commands.add_parser("train", help="train the live model (run backtest first)")
     fit.add_argument("--features", type=Path, help="default: <data>/features.parquet")
     fit.add_argument("--models", type=Path, default=Path("models"))
@@ -262,6 +269,35 @@ def main() -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(ranges.report(result), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
+        return 0
+    if args.command == "zeroshot":
+        from . import foundation
+
+        known = store.scan(args.data, "history").collect()
+        result = foundation.backtest(
+            foundation.load(args.name),
+            known,
+            every=args.every,
+            use_covariates=not args.no_covariates,
+            batch_size=args.batch,
+        )
+        label = args.name.split("/")[-1] + (", carbon only" if args.no_covariates else "")
+        path = args.data / "zeroshot" / f"{label}.parquet"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        result.write_parquet(path)
+        print(path)
+        return 0
+    if args.command == "compare":
+        from . import foundation
+
+        files = sorted((args.data / "zeroshot").glob("*.parquet"))
+        text = foundation.report(
+            {path.stem: pl.read_parquet(path) for path in files},
+            pl.read_parquet(args.data / "backtest.parquet"),
+            pl.read_parquet(args.data / "ranges.parquet"),
+        )
+        args.out.write_text(text, encoding="utf-8", newline="\n")
+        print(text)
         return 0
     if args.command == "train":
         from . import live

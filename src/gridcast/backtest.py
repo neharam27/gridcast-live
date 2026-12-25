@@ -108,27 +108,25 @@ def improvement(
     return weekly_gain(comparable(predictions), ours, theirs)
 
 
-def report(predictions: pl.DataFrame) -> str:
-    """The results as Markdown."""
+def report(predictions: pl.DataFrame, reference: str | None = None) -> str:
+    """The results as Markdown. Gains are against `reference`, or else the best simple model."""
     overall = score(predictions)
     names = overall.sort("mae")["model"].to_list()
-    best_simple = min(
-        (n for n in ("last value", "same time") if n in names),
-        key=lambda n: overall.filter(pl.col("model") == n)["mae"].item(),
-    )
+    simple = [name for name in names if name in ("last value", "same time")]
+    baseline = reference or simple[0]  # names are sorted by error
     lines = [
         f"Issue times from {predictions['origin'].min():%Y-%m-%d} to "
         f"{predictions['origin'].max():%Y-%m-%d}, {overall['rows'][0]:,} forecast half-hours. "
         "Errors in gCO2/kWh.",
         "",
-        f"| Model | MAE | RMSE | Bias | MAE cut vs {best_simple} (95% interval) |",
+        f"| Model | MAE | RMSE | Bias | MAE cut vs {baseline} (95% interval) |",
         "|---|---:|---:|---:|---:|",
     ]
     for name in names:
         row = overall.row(by_predicate=pl.col("model") == name, named=True)
         gain = "-"
-        if name != best_simple:
-            middle, low, high = improvement(predictions, name, best_simple)
+        if name != baseline:
+            middle, low, high = improvement(predictions, name, baseline)
             gain = f"{middle:.1f}% ({low:.1f} to {high:.1f})"
         lines.append(
             f"| {name} | {row['mae']:.1f} | {row['rmse']:.1f} | {row['bias']:+.1f} | {gain} |"
