@@ -52,7 +52,7 @@ snapshots go through the same code.
 | Recent carbon | Last value and its age, 24-hour mean, same time on the latest known day and a week ago |
 | Generation now | Wind, gas, nuclear, biomass, coal and net imports |
 | Forecasts | National demand, wind output, and wind speed, sunshine and temperature at nine sites |
-| Calendar | British local time, weekday and month |
+| Calendar | British local time, weekday, month, [bank holidays](https://www.gov.uk/bank-holidays) and the Christmas period |
 
 - **Leakage test:** the inputs must be identical when every value published after the issue time is
   deleted. It passes on synthetic data in CI, and passed for 80 random issue times on the real history.
@@ -68,23 +68,40 @@ Mean absolute error in gCO2/kWh, January 2025 to June 2026, 48 hours ahead
 
 | Model | All | 0-6 h | 42-48 h |
 |---|---:|---:|---:|
-| **Hybrid: linear, with LightGBM correcting its errors** | **17.3** | **12.9** | **20.2** |
-| LightGBM alone | 18.7 | 16.4 | 21.3 |
-| Linear (ridge) | 19.9 | 13.9 | 23.1 |
+| **Hybrid: linear, with LightGBM correcting its errors** | **17.0** | **12.8** | **19.6** |
+| LightGBM alone | 18.3 | 16.2 | 20.8 |
+| Linear (ridge) | 19.6 | 13.8 | 22.7 |
 | Same time on the latest known day | 43.7 | 39.3 | 48.3 |
 | Last value | 45.5 | 23.1 | 52.3 |
 
 - **Rolling:** models are retrained each month, using only outcomes known by then, and never see the
   outcomes they are scored on.
-- **Uncertainty:** the hybrid's error is 7.0% lower than LightGBM's (95% interval 3.7 to 10.6), resampling
+- **Uncertainty:** the hybrid's error is 7.2% lower than LightGBM's (95% interval 2.5 to 12.2), resampling
   whole weeks because overlapping forecasts share the same weather.
 - **Why a hybrid:** LightGBM alone lost to the linear model in the first six hours. Trees follow the latest
   reading poorly and cannot go beyond levels seen in training: in January 2025, their first winter,
-  LightGBM was 27 too low on average.
+  LightGBM was 29 too low on average.
 - **Locked holdout:** July 2026 onwards is reserved for one final comparison, and the code refuses to score
-  it by default. The hybrid was chosen on the period above, so its figures may be slightly flattering.
+  it by default. The hybrid and the holiday inputs were chosen on the period above, so its figures may be
+  slightly flattering.
 
 `gridcast backtest` reproduces this in about ten minutes.
+
+### Bank holidays
+
+The first version did not know about holidays and forecast far too much carbon on them. Three fixes were
+compared on the backtest, under a rule set beforehand: adopt one only if it cuts the error on holidays and
+does not raise it overall. The best treats a holiday as a Sunday and marks 24 December to 1 January.
+
+| Mean absolute error (bias) | Before | After |
+|---|---:|---:|
+| 13 bank holidays | 23.3 (+17.4) | **17.3** (-1.5) |
+| 24 December to 1 January | 32.9 (+30.4) | **21.3** (+11.0) |
+| Every half-hour | 17.35 (-1.5) | **16.96** (-1.6) |
+
+- **Small sample:** it did better on 7 of the 13 holidays, with the largest gains where the first version was
+  most wrong. The Christmas figures rest mostly on one Christmas.
+- **Overall:** the error is 2.2% lower (95% interval 0.1 to 4.6).
 
 ## Forecast ranges
 
@@ -94,15 +111,15 @@ hybrid's own errors in earlier months, and scored from April 2025 to June 2026
 
 | Method | Held | Lowest to highest month | Average width | Interval score (lower is better) |
 |---|---:|---:|---:|---:|
-| **Fixed: usual size of past errors that far ahead** | 79.8% | 68% to 86% | 54.8 | **79.4** |
-| Scaled: stretched by a predicted error size | 79.7% | 70% to 93% | 56.6 | 80.4 |
-| LightGBM quantile regression, uncalibrated | 64.1% | 57% to 72% | 39.3 | 84.2 |
+| **Fixed: usual size of past errors that far ahead** | 79.5% | 68% to 87% | 53.2 | **76.9** |
+| Scaled: stretched by a predicted error size | 79.3% | 66% to 93% | 55.3 | 78.6 |
+| LightGBM quantile regression, uncalibrated | 63.4% | 56% to 73% | 38.4 | 83.1 |
 
-- **The simplest method is used.** Predicting the error size did not improve the score (95% interval: 3.2%
-  worse to 0.9% better).
-- **Quantile regression is overconfident.** Its 80% ranges held only 64% of the time.
-- **The average hides drift.** The fixed ranges held 80% overall but only 68% in December 2025, when
-  forecasts ran 10 gCO2/kWh too high on average. Adjusting to recent errors is what the method of Sanchela
+- **The simplest method is used.** Predicting the error size made the score 2.2% worse (95% interval 0.6 to
+  4.0).
+- **Quantile regression is overconfident.** Its 80% ranges held only 63% of the time.
+- **The average hides drift.** The fixed ranges held 80% overall, but 68% in November 2025 and 72% in June
+  2026, when forecasts ran 13 gCO2/kWh too low on average. Adjusting to recent errors is what the method of Sanchela
   & Anand is meant to do, and it will be tested against these ranges.
 
 `gridcast ranges` reproduces this from the backtest in about two minutes.
@@ -119,7 +136,9 @@ result to the [`data` branch](https://github.com/neharam27/gridcast-live/tree/da
   period. Its design was fixed without looking at scores from that period.
 - **Difference from the backtest:** models were tested on forecasts issued every six hours, but live ones are
   issued every hour, and with fresher weather forecasts. Live scores will show whether that matters.
-- **Known limit:** the model does not know about public holidays.
+- **Model changes:** `hybrid-2026-12-24` was used from the first forecast, and `hybrid-2026-12-25`, which knows
+  about holidays, from 25 December 2026. The change was decided on the backtest, not on live scores. Earlier
+  forecasts and their scores stay as they were.
 
 ### How live forecasts are scored
 
@@ -135,7 +154,7 @@ These rules were committed on 25 December 2026, before any live score had been c
 - **Measure:** mean absolute error, overall and by hours ahead. For the ranges, how often they held.
 - **No early winner:** none is named until there are eight weeks of forecasts. After that, the difference is
   given with a 95% interval that resamples whole weeks.
-- **Nothing is dropped:** misses stay in, including any caused by the holidays the model does not know about.
+- **Nothing is dropped:** misses stay in, including any caused by the holidays the first model did not know about.
 
 ## Streaming
 
@@ -244,6 +263,7 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Forecast ranges, not just single values
 - [x] Hourly live forecasts, saved before the outcome
 - [x] Live scoring against NESO, with rules set in advance
+- [x] Bank holidays and the Christmas period
 - [ ] Chronos-2 with covariates
 - [ ] Adaptive conformal intervals and drift detection
 - [ ] Fuller public dashboard and EV-charging scheduler
