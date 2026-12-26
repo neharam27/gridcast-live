@@ -68,7 +68,7 @@ Mean absolute error in gCO2/kWh, January 2025 to June 2026, 48 hours ahead
 
 | Model | All | 0-6 h | 42-48 h |
 |---|---:|---:|---:|
-| **Hybrid: linear, with LightGBM correcting its errors** | **17.0** | **12.8** | **19.6** |
+| **Hybrid: linear, with LightGBM correcting its errors** | **16.2** | **12.5** | **18.6** |
 | LightGBM alone | 18.3 | 16.2 | 20.8 |
 | Linear (ridge) | 19.6 | 13.8 | 22.7 |
 | Same time on the latest known day | 43.7 | 39.3 | 48.3 |
@@ -76,14 +76,14 @@ Mean absolute error in gCO2/kWh, January 2025 to June 2026, 48 hours ahead
 
 - **Rolling:** models are retrained each month, using only outcomes known by then, and never see the
   outcomes they are scored on.
-- **Uncertainty:** the hybrid's error is 7.2% lower than LightGBM's (95% interval 2.5 to 12.2), resampling
+- **Uncertainty:** the hybrid's error is 11.1% lower than LightGBM's (95% interval 7.1 to 15.6), resampling
   whole weeks because overlapping forecasts share the same weather.
 - **Why a hybrid:** LightGBM alone lost to the linear model in the first six hours. Trees follow the latest
   reading poorly and cannot go beyond levels seen in training: in January 2025, their first winter,
   LightGBM was 29 too low on average.
 - **Locked holdout:** July 2026 onwards is reserved for one final comparison, and the code refuses to score
-  it by default. The hybrid and the holiday inputs were chosen on the period above, so its figures may be
-  slightly flattering.
+  it by default. The hybrid, the holiday inputs and the fix for low forecasts were chosen on the period above,
+  so its figures may be slightly flattering.
 
 `gridcast backtest` reproduces this in about ten minutes.
 
@@ -103,6 +103,32 @@ does not raise it overall. The best treats a holiday as a Sunday and marks 24 De
   most wrong. The Christmas figures rest mostly on one Christmas.
 - **Overall:** the error is 2.2% lower (95% interval 0.1 to 4.6).
 
+These figures are from before the next fix.
+
+### Impossibly low forecasts
+
+GB carbon intensity rarely falls below 40, because some gas plants always run. The linear part of the hybrid
+did not know that. Where the hybrid said under 10, the outcome averaged 43. In the first two days of live
+forecasts, all 413 scored values under 40 were too low.
+
+Four fixes were tested, under rules committed first: choose on 2025, then adopt the choice only if it clearly
+wins again from January to June 2026 ([full table](results/variants.md)).
+
+| Mean absolute error | 2025 | Jan-Jun 2026 | Forecasts under 40 (bias) |
+|---|---:|---:|---:|
+| Before | 16.87 | 17.15 | 5,140 (-18.9) |
+| A minimum, from past readings | 16.75 | 16.96 | 5,140 (-12.4) |
+| **Trees also see the linear forecast** | **16.17** | **16.39** | 1,783 (-9.5) |
+| Linear part fitted to the logarithm | 17.56 | 17.17 | 2,175 (-9.0) |
+| Both of the last two | 16.37 | 16.47 | 1,673 (-5.9) |
+
+- **Confirmed on later data:** the choice cut the error by 4.4% in 2026 (95% interval 2.0 to 7.3).
+- **Better, not solved:** 380 of 209,664 forecasts are still under 30, and are 23 too low on average.
+- **Limits:** the problem was found by looking at the whole period and at live scores, so 2026 was not
+  entirely unseen. Only the choice between fixes was.
+
+`gridcast variants` reproduces this in about half an hour.
+
 ## Forecast ranges
 
 Each forecast also gets a range meant to hold 80% (or 95%) of the time. Ranges are learned from the
@@ -111,15 +137,15 @@ hybrid's own errors in earlier months, and scored from April 2025 to June 2026
 
 | Method | Held | Lowest to highest month | Average width | Interval score (lower is better) |
 |---|---:|---:|---:|---:|
-| **Fixed: usual size of past errors that far ahead** | 79.5% | 68% to 87% | 53.2 | **76.9** |
-| Scaled: stretched by a predicted error size | 79.3% | 66% to 93% | 55.3 | 78.6 |
-| LightGBM quantile regression, uncalibrated | 63.4% | 56% to 73% | 38.4 | 83.1 |
+| **Fixed: usual size of past errors that far ahead** | 80.4% | 71% to 87% | 51.6 | **75.1** |
+| Scaled: stretched by a predicted error size | 79.5% | 67% to 93% | 53.4 | 76.7 |
+| LightGBM quantile regression, uncalibrated | 62.4% | 56% to 72% | 36.2 | 81.4 |
 
-- **The simplest method is used.** Predicting the error size made the score 2.2% worse (95% interval 0.6 to
-  4.0).
-- **Quantile regression is overconfident.** Its 80% ranges held only 63% of the time.
-- **The average hides drift.** The fixed ranges held 80% overall, but 68% in November 2025 and 72% in June
-  2026, when forecasts ran 13 gCO2/kWh too low on average. Adjusting to recent errors is what the method of Sanchela
+- **The simplest method is used.** Predicting the error size made the score 2.2% worse (95% interval 0.2 to
+  4.6).
+- **Quantile regression is overconfident.** Its 80% ranges held only 62% of the time.
+- **The average hides drift.** The fixed ranges held 80% overall, but 72% in November 2025 and 71% in June
+  2026, when forecasts ran 12 gCO2/kWh too low on average. Adjusting to recent errors is what the method of Sanchela
   & Anand is meant to do, and it will be tested against these ranges.
 
 `gridcast ranges` reproduces this from the backtest in about two minutes.
@@ -135,13 +161,15 @@ continue it, from February 2025 to June 2026 ([full table](results/zeroshot.md))
 | **Chronos-3 base** (473M parameters) | 32.1 | **15.1** |
 | Chronos-3 small (156M) | 32.4 | 15.6 |
 | Chronos-2 (120M) | 33.3 | 17.7 |
-| Trained hybrid, for comparison | - | 16.8 |
+| Trained hybrid, for comparison | - | 16.0 |
 
 - **Extra information decides it.** Without it, every pretrained model has about twice the hybrid's error.
   With it, errors fall by 47% to 53%. The study this project extends used no such inputs.
-- **Chronos-3 beats the trained hybrid**, by 9.7% for base (95% interval 5.5 to 13.9) and 6.7% for small (2.0 to
-  11.2). It leads at every lead time, most of all in the first six hours (9.1 against 12.7).
-- **Chronos-2 does not**: its error is 5.7% higher than the hybrid's (0.3 to 11.4).
+- **Chronos-3 base beats the trained hybrid** by 5.5% (95% interval 0.9 to 9.9), mostly in the first six hours (9.1
+  against 12.3). From about 36 hours ahead they are level.
+- **Chronos-3 small is about level** with it: 2.3% lower error (-2.6 to 7.1). Before the hybrid's low forecasts were
+  fixed, small led by 6.7% and base by 9.7%.
+- **Chronos-2 does not**: its error is 10.7% higher than the hybrid's (4.7 to 16.8).
 - **Its ranges are narrower but slightly overconfident:** base's 80% range held 75.7% of the time.
 - **No sharing within a batch.** By default Chronos-3 lets the series in a batch inform each other. In a
   backtest these are different issue times, so earlier forecasts would see later data. It is switched off.
@@ -155,16 +183,16 @@ version that runs live, over the same 17 months ([full table](results/combinatio
 
 | Model | Average error | 80% range held | 80% range width |
 |---|---:|---:|---:|
-| **Weighted combination** | **14.7** | 81.9% | 49.1 |
-| Plain average | 14.8 | - | - |
+| **Weighted combination** | **14.4** | 82.4% | 48.3 |
+| Plain average | 14.4 | - | - |
 | Chronos-3 small | 15.6 | 76.2% | 45.0 |
-| Trained hybrid | 16.8 | 79.5% | 53.2 |
+| Trained hybrid | 16.0 | 80.4% | 51.6 |
 
-- **It beats both parts:** by 12.2% against the hybrid (95% interval 9.6 to 14.9) and 5.9% against Chronos-3 small
-  (3.8 to 8.1).
+- **It beats both parts:** by 10.1% against the hybrid (95% interval 7.6 to 12.5) and 8.0% against Chronos-3 small
+  (5.4 to 10.4).
 - **How it works:** weights for each six-hour block are relearned monthly from earlier outcomes only. Chronos-3 gets
-  85% of the weight in the first six hours, and half by the second day.
-- **Weights add little:** they cut the plain average's error by only 0.5% (0.2 to 0.9).
+  85% of the weight in the first six hours, and 40% by the end of the second day.
+- **Weights add little:** they cut the plain average's error by only 0.4% (0.1 to 0.6).
 - **Ranges** average the two models' range ends. Ranges are scored from April 2025, once there are errors to learn from.
 - **Limits:** the choice between methods followed rules written into the code first. But an earlier look at averaging
   the hybrid with Chronos-3 base, over the same months, had already shown promise. The locked period and the live
@@ -185,12 +213,14 @@ result to the [`data` branch](https://github.com/neharam27/gridcast-live/tree/da
   it was made. The code never replaces one, and the branch history would show it if anything did.
 - **The model** is a file in `models/`, named by the day it was trained, and every forecast records which
   one made it. `gridcast train` makes a new one from all outcomes known that day, including the holdout
-  period. Its design was fixed without looking at scores from that period.
+  period. Live scores from December 2026 pointed to the low forecasts, but fixes were tested only on data from
+  before the locked period.
 - **Difference from the backtest:** models were tested on forecasts issued every six hours, but live ones are
   issued every hour, and with fresher weather forecasts. Live scores will show whether that matters.
 - **Model changes:** `hybrid-2026-12-24` was used from the first forecast, and `hybrid-2026-12-25`, which knows
-  about holidays, from 25 December 2026. The change was decided on the backtest, not on live scores. Earlier
-  forecasts and their scores stay as they were.
+  about holidays, from 25 December 2026. `hybrid-2026-12-26` has the fix for low forecasts, and the weights of
+  the combination were relearned for it. Changes are decided on the backtest, not on live scores. Earlier forecasts
+  and their scores stay as they were.
 
 ### How live forecasts are scored
 
@@ -338,5 +368,6 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Chronos-2 and Chronos-3, without and with covariates
 - [x] Chronos-3 on trial in the live forecasts
 - [x] Weighted combination of both models, on trial live
+- [x] Fix for impossibly low forecasts
 - [ ] Adaptive conformal intervals and drift detection
 - [ ] Fuller public dashboard and EV-charging scheduler
