@@ -26,6 +26,7 @@ known. The size in rule 2 was chosen with that in mind.
 """
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -35,6 +36,7 @@ from .backtest import BUCKET_HOURS, HOLDOUT, weekly_gain
 from .features import STEPS
 from .variants import CONFIRM
 
+SETUP = Path("models/drift.json")
 BLOCKS = STEPS // (2 * BUCKET_HOURS)
 ENOUGH = 12  # half-hours needed in every block of hours ahead before a day counts
 ALARMS = {
@@ -47,6 +49,7 @@ ALARMS = {
 LEANS = (5, 10, 20)
 TARGET_LEAN = 10
 YEARS, SETTLE, YEAR = 1000, 60, 365  # simulated years, each after some days to settle in
+PUBLISHED = timedelta(hours=3)  # after a day ends, wait this long for its last readings
 LONGEST = 90  # days after which an unnoticed lean counts as this late
 FIXES = {
     f"{when}, {days} days, {share:.0%}": (when, days, share)
@@ -81,27 +84,28 @@ def watch(errors: np.ndarray, kind: str, size: float, limit: float) -> np.ndarra
 
     `errors` has one row per series and one column per day.
     """
-    errors = np.atleast_2d(errors)
-    count, days = errors.shape
-    state = np.zeros((count, days), dtype=np.int8)
+    # One row per day, so that each day's values sit together in memory. That is much faster.
+    errors = np.ascontiguousarray(np.atleast_2d(errors).T)
+    days, count = errors.shape
+    state = np.zeros((days, count), dtype=np.int8)
     ringing = np.zeros((2, count), dtype=bool)
     total = np.zeros((2, count))
-    sums = np.concatenate([np.zeros((count, 1)), np.cumsum(errors, axis=1)], axis=1)
+    sums = np.concatenate([np.zeros((1, count)), np.cumsum(errors, axis=0)])
     for day in range(days):
         if kind == "cusum":
-            lean = np.stack([errors[:, day], -errors[:, day]])
+            lean = np.stack([errors[day], -errors[day]])
             # Without a cap, a long drift would keep the alarm on long after it had ended.
             total = np.clip(total + lean - size, 0, limit)
             signal = total
         elif day + 1 < size:
             continue
         else:
-            mean = (sums[:, day + 1] - sums[:, day + 1 - int(size)]) / size
+            mean = (sums[day + 1] - sums[day + 1 - int(size)]) / size
             signal = np.stack([mean, -mean])
         ringing = (signal >= limit) | (ringing & (signal >= limit / 2))
         high = ringing[0] & (~ringing[1] | (signal[0] >= signal[1]))
-        state[:, day] = np.where(high, 1, np.where(ringing[1], -1, 0))
-    return state
+        state[day] = np.where(high, 1, np.where(ringing[1], -1, 0))
+    return state.T
 
 
 def starts(state: np.ndarray) -> np.ndarray:
@@ -345,5 +349,62 @@ def report(result: dict, ranges: pl.DataFrame) -> str:
     return "\n".join(lines) + "\n"
 
 
-def save_setup(setup: dict, path: Path) -> None:
+def save_setup(setup: dict, path: Path = SETUP) -> None:
     path.write_text(json.dumps(setup) + "\n", encoding="utf-8", newline="\n")
+
+
+def load_setup(path: Path = SETUP) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def live(rows: pl.DataFrame, setup: dict, now: datetime) -> dict | None:
+    """The alarm for the live forecasts. `rows` are the scored pairs from `scoreboard`.
+
+    It is worked out again each time, from forecasts of the newest model only. A new model starts
+    afresh, as errors of the one it replaced say nothing about it.
+    """
+    if rows.is_empty():
+        return None
+    model = rows.sort("issued_at")["model"][-1]
+    rows = rows.filter(pl.col("model") == model)
+    since = rows["issued_at"].min()
+    # Forecasts must first reach a day from every distance ahead, up to 48 hours.
+    first = (since + timedelta(hours=48)).replace(hour=0, minute=0, second=0, microsecond=0)
+    days = daily(
+        rows.filter(
+            pl.col("valid_at").dt.truncate("1d") + timedelta(days=1) + PUBLISHED <= now
+        ).select(
+            "valid_at",
+            block=pl.col("hours_ahead") // BUCKET_HOURS,
+            error=pl.col("forecast") - pl.col("actual"),
+        )
+    )
+    state = np.zeros(0, dtype=np.int8)
+    if days.height:
+        errors = days["error"].to_numpy()
+        state = watch(errors, setup["kind"], setup["size"], setup["limit"])[0]
+    return {
+        "model": model,
+        "since": since,
+        "ready": first + timedelta(days=1) + PUBLISHED,
+        "alarm": int(state[-1]) if len(state) else None,
+        "days": days.with_columns(alarm=pl.Series(state, dtype=pl.Int8)).to_dicts(),
+    }
+
+
+def live_report(result: dict | None) -> str:
+    if result is None:
+        return "Drift cannot be checked yet."
+    if result["alarm"] is None:
+        return f"Drift check for {result['model']} starts at {result['ready']:%Y-%m-%d %H:%M} UTC."
+    count, state = len(result["days"]), result["alarm"]
+    words = {
+        0: "no drift found",
+        1: "forecasts are running too high",
+        -1: "forecasts are running too low",
+    }
+    average = np.mean([day["error"] for day in result["days"][-7:]])
+    return (
+        f"Drift check for {result['model']} over {count} full days: {words[state]}. "
+        f"Average error of the last {min(count, 7)}: {average:+.1f}."
+    )

@@ -100,6 +100,12 @@ details .scroll { max-height: 280px; overflow-y: auto; }
     <p class="muted" id="scores-verdict"></p>
   </section>
   <section class="card">
+    <h2>Are GridCast's forecasts drifting?</h2>
+    <p id="drift-status"></p>
+    <p class="muted" id="drift-note"></p>
+    <div class="scroll" id="drift"></div>
+  </section>
+  <section class="card">
     <h2>On trial: Chronos-3 and a combination</h2>
     <p class="muted" id="trial-note"></p>
     <div class="scroll" id="trial"></div>
@@ -363,6 +369,24 @@ function drawScores() {
     : `Too early to name a winner: that needs ${s.weeks_needed} weeks of forecasts. `, rules);
 }
 
+function drawDrift() {
+  const d = data.drift;
+  $("drift-note").textContent = "This looks for errors that lean the same way day after day. It does not change "
+    + "any forecast. On average it takes about three weeks to notice a lean of 10 gCO2/kWh, and gives one false alarm a year.";
+  if (!d) { $("drift-status").textContent = "It cannot be checked yet."; return; }
+  if (d.alarm === null) {
+    $("drift-status").textContent = `The check of ${d.model} starts around ${stamp(time(d.ready))}, once a full day `
+      + "has been forecast from every distance, up to 48 hours ahead.";
+    return;
+  }
+  const words = { 0: "No drift found", 1: "Forecasts are running too high", "-1": "Forecasts are running too low" };
+  $("drift-status").append(icon(d.alarm ? "warning" : "good", true),
+    `${words[d.alarm]}, after ${plural(d.days.length, "full day")} of ${d.model}.`);
+  $("drift").append(table(["Day", "Average error, gCO2/kWh", "Alarm"], d.days.slice(-14).reverse().map(row =>
+    [day(time(row.day)), `${row.error < 0 ? "−" : "+"}${Math.abs(row.error).toFixed(1)}`,
+      { 0: "None", 1: "Too high", "-1": "Too low" }[row.alarm]]), [1]));
+}
+
 function drawTrial() {
   const c = data.challenge;
   $("trial-note").textContent = "Chronos-3 is Amazon's general forecasting model, never trained on this problem. "
@@ -423,7 +447,7 @@ function drawHours() {
   }
 }
 
-drawAge(); drawTables(); drawScores(); drawTrial(); drawRanges(); drawHours(); drawChart();
+drawAge(); drawTables(); drawScores(); drawDrift(); drawTrial(); drawRanges(); drawHours(); drawChart();
 setInterval(drawAge, 60e3);
 let drawn = innerWidth;
 addEventListener("resize", () => { if (innerWidth !== drawn) { drawn = innerWidth; drawChart(); } });

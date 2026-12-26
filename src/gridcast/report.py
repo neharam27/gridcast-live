@@ -55,12 +55,13 @@ def summarise(
     challenger: pl.DataFrame | None = None,
     challenge: dict | None = None,
     ranges_trial: dict | None = None,
+    drift: dict | None = None,
 ) -> dict:
     """Everything the page shows.
 
     `started` is the first snapshot ever saved, and `issued` is this project's newest forecast.
-    `challenger` is the newest forecast of the pretrained model on trial. `scores` `challenge` and
-    `ranges_trial` come from `scoreboard`.
+    `challenger` is the newest forecast of the pretrained model on trial. `scores`, `challenge` and
+    `ranges_trial` come from `scoreboard`, and `drift` from the module of that name.
     """
 
     def series(name: str) -> pl.DataFrame:
@@ -114,6 +115,7 @@ def summarise(
         "scores": scores,
         "challenge": challenge,
         "ranges_trial": ranges_trial,
+        "drift": drift,
         "challenger_at": None if challenger is None else challenger["issued_at"][0],
         "challenger": []
         if challenger is None
@@ -145,14 +147,17 @@ def write(root: Path, out: Path, now: datetime) -> Path:
     path = out / "index.html"
     forecasts = store.forecast_files(root)
     newest = pl.read_parquet(forecasts[-1]) if forecasts else None
-    scores = challenge = ranges_trial = None
+    scores = challenge = ranges_trial = leaning = None
     if forecasts:
-        from . import scoreboard  # needs the "model" extra, which the page otherwise does not
+        from . import drift, scoreboard  # need the "model" extra, unlike the rest
 
         rows = scoreboard.load(root, now)
         scores = scoreboard.summary(rows)
         challenge = scoreboard.challenge(rows, root, TRIAL)
         ranges_trial = scoreboard.ranges_trial(rows, root)
+        leaning = drift.live(rows, drift.load_setup(), now)
+        if leaning and leaning["alarm"]:
+            print(f"::warning::{drift.live_report(leaning)}")
     rivals = store.forecast_files(root, CHALLENGER)
     # An old forecast beside today's others would mislead.
     rival = pl.read_parquet(rivals[-1]) if rivals else None
@@ -168,6 +173,7 @@ def write(root: Path, out: Path, now: datetime) -> Path:
         rival,
         challenge,
         ranges_trial,
+        leaning,
     )
     path.write_text(render(summary), encoding="utf-8")
     return path

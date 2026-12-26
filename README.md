@@ -183,6 +183,41 @@ held in a week was from the promise. Figures for the 80% range ([full table](res
 
 `gridcast adaptive` reproduces this in under a minute.
 
+## Drift alarm
+
+Any forecast is off on some days. The alarm looks for errors that lean the same way day after day. Each day gets one
+number, the average error over every distance ahead. A running total ([CUSUM, Page, 1954](https://doi.org/10.1093/biomet/41.1-2.100))
+adds up whatever goes beyond 5 gCO2/kWh in one direction, and the alarm starts when it reaches a limit.
+
+The rules were committed first. Five alarms each got the limit that gives one false alarm a year, measured on
+simulated years made of real weeks from 2025 with each month's average error removed. The one that noticed a lean of
+10 gCO2/kWh soonest is used ([full table](results/drift.md)):
+
+| Days to notice a lean of | 5 | 10 | 20 |
+|---|---:|---:|---:|
+| **Running total, allowance 5 (in use)** | 57.8 | **22.6** | 8.3 |
+| Running total, allowance 2.5 | 52.5 | 22.6 | 10.0 |
+| Average of 28 days | 53.8 | 23.4 | 11.7 |
+| Average of 14 days | 61.8 | 25.1 | 9.2 |
+| Average of 7 days | 77.1 | 42.8 | 9.1 |
+
+- **Close at the top:** the first two are practically tied, and which leads can depend on the random draw.
+- **Six alarms in 18 months**, where chance alone would give one or two. In June 2026, forecasts ran more than
+  20 too low nearly every day from the 20th. The alarm came on the 25th.
+- **Not every bad month is drift.** Ranges also held too rarely in November 2025, but forecasts then were only 4 too high
+  on average and scattered both ways. No alarm rang, as this one looks only for errors that lean one way.
+- **It describes, more than it predicts.** Forecasts issued during a "too low" alarm were 5.3 too low, against 0.8
+  otherwise, but the 95% interval for that gap just includes zero. After "too high" alarms the lean had already gone.
+- **Correcting forecasts did not clearly help.** Twelve ways of taking off the recent average error were tried. The best
+  in 2025 cut the error by only 0.6% from January to June 2026 (95% interval -1.9 to 3.5), so none is used.
+
+**Live**, the alarm is worked out again every hour from the scored forecasts of the model in use, and shown on the
+[live page](https://neharam27.github.io/gridcast-live/). A new model starts afresh. The first full day needs forecasts
+from every distance ahead, so checking starts about three days after a model does. The alarm changes no forecast. It is
+a prompt to look for the cause.
+
+`gridcast drift` reproduces this in under a minute.
+
 ## Pretrained models
 
 Can a model that has never been trained on this problem compete? Amazon's [Chronos-3](https://huggingface.co/amazon/chronos-3-base)
@@ -374,6 +409,7 @@ uv run gridcast features --start 2024-03-08 --end 2026-12-22
 uv run --extra model gridcast backtest
 uv run --extra model gridcast ranges
 uv run --extra model gridcast adaptive
+uv run --extra model gridcast drift
 uv run --extra model gridcast train
 uv run pytest -n auto
 ```
@@ -416,5 +452,5 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Weighted combination of both models, on trial live
 - [x] Fix for impossibly low forecasts
 - [x] Adaptive conformal intervals: tested, and on trial live
-- [ ] Drift detection
+- [x] Drift alarm, on the live page
 - [ ] Fuller public dashboard and EV-charging scheduler

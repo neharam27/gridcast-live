@@ -305,7 +305,7 @@ def main() -> int:
         spread = ranges.filter(pl.col("method") == "fixed", pl.col("level") == 0.8)
         args.out.write_text(drift.report(result, spread), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
-        drift.save_setup(result["setup"], Path("models/drift.json"))
+        drift.save_setup(result["setup"])
         return 0
     if args.command == "zeroshot":
         from . import foundation
@@ -403,13 +403,14 @@ def main() -> int:
             print(f"::warning::No combination: {error}")
         return 0
     if args.command == "score":
-        from . import scoreboard
+        from . import drift, scoreboard
 
         rows = scoreboard.load(args.data, now)
         print(scoreboard.report(scoreboard.summary(rows)))
         rival = scoreboard.challenge(rows, args.data, report.TRIAL)
         print(scoreboard.challenge_report(rival))
-        print(scoreboard.ranges_report(scoreboard.ranges_trial(rows, args.data)), end="")
+        print(scoreboard.ranges_report(scoreboard.ranges_trial(rows, args.data)))
+        print(drift.live_report(drift.live(rows, drift.load_setup(), now)))
         return 0
     if args.command == "report":
         print(report.write(args.data, args.out, now))
