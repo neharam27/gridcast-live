@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("lightgbm")
 
 from gridcast import models
-from gridcast.variants import add_reference, decide, report
+from gridcast.variants import apply_floor, decide, report
 
 
 def rows(early, late):
@@ -65,9 +65,5 @@ def test_trees_can_see_the_line():
 
 
 def test_floor_only_raises_forecasts_below_it():
-    keys = pl.DataFrame({"origin": [1, 2, 3], "step": [0, 0, 0]})
-    result = add_reference(
-        keys.with_columns(floor=30.0), keys.with_columns(hybrid=pl.Series([5.0, 30.0, 90.0]))
-    )
-    assert result["floor"].to_list() == [30, 30, 90]
-    assert result["hybrid"].to_list() == [5, 30, 90]
+    rows = pl.DataFrame({"hybrid": [5.0, 30.0, 90.0]}).with_columns(floor=30.0)
+    assert apply_floor(rows)["floor"].to_list() == [30, 30, 90]

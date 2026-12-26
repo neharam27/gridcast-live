@@ -26,6 +26,7 @@ MODELS = ("hybrid", "chronos")
 FIRST_RANGES = datetime.fromisoformat("2025-04-01T00:00:00+00:00")  # as for the hybrid
 KNOWN_AFTER = timedelta(hours=1)  # a reading appears about an hour after its half-hour starts
 WEIGHTS = np.linspace(0, 1, 21)
+VERSION = 2  # raise when the hybrid changes; 2: its trees see its linear forecast
 
 
 def join(ours: pl.DataFrame, theirs: pl.DataFrame, ranges: pl.DataFrame) -> pl.DataFrame:
@@ -175,7 +176,7 @@ def save_weights(table: pl.DataFrame, path: Path) -> dict:
     table = table.filter(pl.col("valid_at") < HOLDOUT)
     weights = dict(sorted(best_weights(table).items()))
     content = {
-        "name": f"combination-{table['origin'].max():%Y-%m-%d}",
+        "name": f"combination-{table['origin'].max():%Y-%m-%d}-v{VERSION}",
         "partner": "chronos-3-small",
         "hybrid_share": {str(block): round(weight, 2) for block, weight in weights.items()},
     }

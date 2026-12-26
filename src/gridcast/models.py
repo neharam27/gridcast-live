@@ -122,8 +122,8 @@ class Hybrid:
     Trees average over similar cases, so alone they follow the latest reading poorly and cannot go
     beyond levels seen in training. The linear part does both.
 
-    The trees may also have the linear forecast as an input, named `line`. They can then learn where
-    it is usually wrong, for example when it is very low.
+    The trees also have the linear forecast as an input, named `line`. They learn where it is
+    usually wrong, for example when it is impossibly low. `variants` tested it against others.
     """
 
     inputs: list[str]
@@ -138,7 +138,7 @@ class Hybrid:
 
 
 def fit_hybrid(
-    train: pl.DataFrame, rounds: int = 400, log: bool = False, show_line: bool = False
+    train: pl.DataFrame, rounds: int = 400, log: bool = False, show_line: bool = True
 ) -> Hybrid:
     linear = fit_linear(train, log=log)
     line = pl.Series(linear.predict(train))

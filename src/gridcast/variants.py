@@ -29,17 +29,16 @@ def lowest(train: pl.DataFrame, test: pl.DataFrame) -> np.ndarray:
 
 
 CANDIDATES = {
-    "floor": lowest,  # `add_reference` turns this into the hybrid, never below that level
+    REFERENCE: lambda a, b: fit_hybrid(a, show_line=False).predict(b),  # as it was until this test
+    "floor": lowest,  # `apply_floor` turns this into the hybrid, never below that level
     "trees see line": lambda a, b: fit_hybrid(a, show_line=True).predict(b),
-    "log line": lambda a, b: fit_hybrid(a, log=True).predict(b),
+    "log line": lambda a, b: fit_hybrid(a, log=True, show_line=False).predict(b),
     "log line, trees see it": lambda a, b: fit_hybrid(a, log=True, show_line=True).predict(b),
 }
 
 
-def add_reference(rows: pl.DataFrame, backtest: pl.DataFrame) -> pl.DataFrame:
-    """Add the hybrid's forecasts from the same backtest, and apply the floor to them."""
-    known = backtest.select("origin", "step", REFERENCE)
-    rows = rows.join(known, on=["origin", "step"], how="left", maintain_order="left")
+def apply_floor(rows: pl.DataFrame) -> pl.DataFrame:
+    """Turn the `floor` column from a level into the hybrid, never below that level."""
     return rows.with_columns(floor=pl.max_horizontal("floor", pl.col(REFERENCE).fill_nan(None)))
 
 

@@ -323,7 +323,7 @@ def main() -> int:
 
         table = pl.read_parquet(args.data / "features.parquet")
         rows = backtest.run(table, variants.CANDIDATES)
-        rows = variants.add_reference(rows, pl.read_parquet(args.data / "backtest.parquet"))
+        rows = variants.apply_floor(rows)
         rows.write_parquet(args.data / "variants.parquet")
         args.out.write_text(variants.report(rows), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
