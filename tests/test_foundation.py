@@ -139,14 +139,13 @@ def test_issue_times_without_recent_readings_are_skipped():
 
 def test_real_model_ignores_the_rest_of_the_batch():
     """Runs only where a Chronos model has been downloaded."""
-    pytest.importorskip("chronos")
-    from huggingface_hub import try_to_load_from_cache
-
+    hub = pytest.importorskip("huggingface_hub")
+    name = "amazon/chronos-3-small"
+    if not isinstance(hub.try_to_load_from_cache(name, "model.safetensors"), str):
+        pytest.skip("model not downloaded")
+    pytest.importorskip("chronos")  # slow to load, so only once it is needed
     from gridcast.foundation import load
 
-    name = "amazon/chronos-3-small"
-    if not isinstance(try_to_load_from_cache(name, "model.safetensors"), str):
-        pytest.skip("model not downloaded")
     pipeline = load(name, "cpu")
     wave = 100 + 50 * np.sin(np.arange(1100) * 2 * np.pi / 48, dtype=np.float32)
     first, second = {"target": wave}, {"target": 3 * wave[::-1].copy()}
