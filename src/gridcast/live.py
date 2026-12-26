@@ -31,6 +31,12 @@ FORECAST = {
 }
 
 
+def steps_ahead() -> pl.Expr:
+    """Number of half-hours from the first one after the issue time, from 0 to 95."""
+    first = pl.col("issued_at").dt.offset_by("30m").dt.offset_by("-1us").dt.truncate("30m")
+    return ((pl.col("valid_at") - first).dt.total_minutes() // 30).alias("step")
+
+
 @dataclass
 class LiveModel:
     name: str

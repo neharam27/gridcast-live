@@ -60,13 +60,23 @@ jobs:
           git add forecasts
           git commit -m "forecast: issued $(date -u +%Y-%m-%dT%H:%MZ)"
           git push origin data
+      - name: Issue the ranges on trial
+        id: adjust
+        if: steps.issue.outcome == 'success'
+        continue-on-error: true # a trial must not affect the main forecast; reported below
+        run: |
+          uv run --no-sync gridcast --data ../store adjust
+          cd ../store
+          git add challengers
+          git commit -m "ranges: issued $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push origin data
       - name: Check data quality
         if: steps.store.outputs.recent != 'true'
         run: uv run --no-sync gridcast --data ../store check --live
       - name: Report failures
-        if: always() && (steps.collect.outcome == 'failure' || steps.issue.outcome == 'failure')
+        if: always() && (steps.collect.outcome == 'failure' || steps.issue.outcome == 'failure' || steps.adjust.outcome == 'failure')
         run: |
-          echo "::error::Collect: ${{ steps.collect.outcome }}. Issue a forecast: ${{ steps.issue.outcome }}."
+          echo "::error::Collect: ${{ steps.collect.outcome }}. Issue a forecast: ${{ steps.issue.outcome }}. Ranges on trial: ${{ steps.adjust.outcome }}."
           exit 1
   challenger:
     needs: collect

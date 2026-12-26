@@ -54,12 +54,13 @@ def summarise(
     scores: dict | None = None,
     challenger: pl.DataFrame | None = None,
     challenge: dict | None = None,
+    ranges_trial: dict | None = None,
 ) -> dict:
     """Everything the page shows.
 
     `started` is the first snapshot ever saved, and `issued` is this project's newest forecast.
-    `challenger` is the newest forecast of the pretrained model on trial. `scores` and `challenge`
-    come from `scoreboard`.
+    `challenger` is the newest forecast of the pretrained model on trial. `scores` `challenge` and
+    `ranges_trial` come from `scoreboard`.
     """
 
     def series(name: str) -> pl.DataFrame:
@@ -112,6 +113,7 @@ def summarise(
         "issued_count": issued_count,
         "scores": scores,
         "challenge": challenge,
+        "ranges_trial": ranges_trial,
         "challenger_at": None if challenger is None else challenger["issued_at"][0],
         "challenger": []
         if challenger is None
@@ -143,20 +145,29 @@ def write(root: Path, out: Path, now: datetime) -> Path:
     path = out / "index.html"
     forecasts = store.forecast_files(root)
     newest = pl.read_parquet(forecasts[-1]) if forecasts else None
-    scores = challenge = None
+    scores = challenge = ranges_trial = None
     if forecasts:
         from . import scoreboard  # needs the "model" extra, which the page otherwise does not
 
         rows = scoreboard.load(root, now)
         scores = scoreboard.summary(rows)
         challenge = scoreboard.challenge(rows, root, TRIAL)
+        ranges_trial = scoreboard.ranges_trial(rows, root)
     rivals = store.forecast_files(root, CHALLENGER)
     # An old forecast beside today's others would mislead.
     rival = pl.read_parquet(rivals[-1]) if rivals else None
     if rival is not None and now - rival["issued_at"][0] > 3 * HOUR:
         rival = None
     summary = summarise(
-        data, now, store.first_snapshot(root), newest, len(forecasts), scores, rival, challenge
+        data,
+        now,
+        store.first_snapshot(root),
+        newest,
+        len(forecasts),
+        scores,
+        rival,
+        challenge,
+        ranges_trial,
     )
     path.write_text(render(summary), encoding="utf-8")
     return path

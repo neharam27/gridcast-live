@@ -11,6 +11,7 @@ import polars as pl
 from . import quality, store
 from .backtest import BUCKET_HOURS, weekly_gain
 from .live import FORECAST
+from .ranges import with_scores
 
 PERIOD = timedelta(minutes=30)
 FINAL_AFTER = timedelta(hours=48)  # NESO revises its readings for a day or two
@@ -148,6 +149,50 @@ def challenge_report(result: dict | None) -> str:
         lines.append(f"| {label} | {errors} | {block['count']:,} |")
     held = ", ".join(f"{name} {share:.0%}" for name, share in result["held_80"].items())
     return "\n".join([*lines, "", f"80% ranges held: {held}."]) + "\n"
+
+
+def ranges_trial(rows: pl.DataFrame, root: Path) -> dict | None:
+    """Compare the usual ranges with the self-adjusting ones, on half-hours that both cover."""
+    files = store.forecast_files(root, "adaptive-ranges")
+    if not files:
+        return None
+    ends = [f"{end}_{level}" for level in LEVELS for end in ("low", "high")]
+    trial = pl.read_parquet(files).select(*KEYS, pl.col(ends).name.suffix("_adjusted"))
+    rows = rows.join(trial, on=KEYS)
+    if rows.is_empty():
+        return None
+    levels = {}
+    for level in LEVELS:
+        levels[level] = {}
+        for name, suffix in (("usual", ""), ("adjusted", "_adjusted")):
+            low, high = f"low_{level}{suffix}", f"high_{level}{suffix}"
+            part = rows.select(target="actual", low=low, high=high, level=pl.lit(level / 100))
+            measures = with_scores(part).select(pl.col("held", "width", "score").mean())
+            levels[level][name] = measures.row(0, named=True)
+    return {
+        "levels": levels,
+        "forecasts": rows["issued_at"].n_unique(),
+        "first": rows["issued_at"].min(),
+        "count": rows.height,
+    }
+
+
+def ranges_report(result: dict | None) -> str:
+    if result is None:
+        return "The self-adjusting ranges cannot be scored yet.\n"
+    lines = [
+        f"Ranges on trial: {result['forecasts']} forecasts since {result['first']:%Y-%m-%d %H:%M} "
+        f"UTC, {result['count']:,} pairs. Lower scores win.",
+        "",
+        "| Range | Ends | Held | Width | Interval score |",
+        "|---|---|---:|---:|---:|",
+    ]
+    for level, methods in result["levels"].items():
+        for name, m in methods.items():
+            lines.append(
+                f"| {level}% | {name} | {m['held']:.0%} | {m['width']:.1f} | {m['score']:.1f} |"
+            )
+    return "\n".join(lines) + "\n"
 
 
 def report(result: dict | None) -> str:

@@ -241,6 +241,7 @@ def main() -> int:
     fit.add_argument("--models", type=Path, default=Path("models"))
     send = commands.add_parser("issue", help="forecast from the newest snapshot and save it")
     send.add_argument("--models", type=Path, default=Path("models"))
+    commands.add_parser("adjust", help="issue the newest forecast with self-adjusting ranges")
     rival = commands.add_parser("challenge", help="issue a pretrained model's forecast as well")
     rival.add_argument("--history", type=Path, required=True, help="folder for downloaded history")
     commands.add_parser("score", help="score the live forecasts against NESO's")
@@ -280,7 +281,7 @@ def main() -> int:
         print(args.out.read_text(encoding="utf-8"))
         return 0
     if args.command == "adaptive":
-        from . import adaptive
+        from . import adaptive, adjust
 
         table = pl.read_parquet(args.data / "features.parquet")
         points = pl.read_parquet(args.data / "backtest.parquet").rename({"hybrid": "point"})
@@ -288,6 +289,7 @@ def main() -> int:
         result.write_parquet(args.data / "adaptive.parquet")
         args.out.write_text(adaptive.report(result), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
+        print(adjust.save_setup(points, Path("models/ranges.json"))["name"])
         return 0
     if args.command == "zeroshot":
         from . import foundation
@@ -355,6 +357,11 @@ def main() -> int:
 
         print(live.issue(args.data, args.models, now))
         return 0
+    if args.command == "adjust":
+        from . import adjust
+
+        print(adjust.issue(args.data, Path("models/ranges.json"), now))
+        return 0
     if args.command == "challenge":
         from . import challenger, combine, foundation
 
@@ -385,7 +392,8 @@ def main() -> int:
         rows = scoreboard.load(args.data, now)
         print(scoreboard.report(scoreboard.summary(rows)))
         rival = scoreboard.challenge(rows, args.data, report.TRIAL)
-        print(scoreboard.challenge_report(rival), end="")
+        print(scoreboard.challenge_report(rival))
+        print(scoreboard.ranges_report(scoreboard.ranges_trial(rows, args.data)), end="")
         return 0
     if args.command == "report":
         print(report.write(args.data, args.out, now))

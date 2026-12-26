@@ -17,7 +17,7 @@ import polars as pl
 from . import store
 from .backtest import HOLDOUT, improvement, lead_bucket, months
 from .backtest import report as score_report
-from .live import FORECAST
+from .live import FORECAST, steps_ahead
 from .ranges import LEVELS, fixed
 from .ranges import score as range_score
 
@@ -189,11 +189,10 @@ def blend(ours: pl.DataFrame, theirs: pl.DataFrame, weights: dict) -> pl.DataFra
     if ours["issued_at"].unique().to_list() != theirs["issued_at"].unique().to_list():
         raise ValueError("The two forecasts were not issued from the same snapshot")
     share = {int(block): weight for block, weight in weights["hybrid_share"].items()}
-    first = pl.col("issued_at").dt.offset_by("30m").dt.offset_by("-1us").dt.truncate("30m")
     ends = [name for name in FORECAST if name.startswith(("low_", "high_"))]
     return (
         ours.join(theirs, on=["issued_at", "valid_at"], suffix="_theirs")
-        .with_columns(step=(pl.col("valid_at") - first).dt.total_minutes() // 30)
+        .with_columns(step=steps_ahead())
         .with_columns(_share=lead_bucket().replace_strict(share, return_dtype=pl.Float64))
         .with_columns(
             forecast=pl.col("_share") * pl.col("forecast")

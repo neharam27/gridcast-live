@@ -145,10 +145,43 @@ hybrid's own errors in earlier months, and scored from April 2025 to June 2026
   4.6).
 - **Quantile regression is overconfident.** Its 80% ranges held only 62% of the time.
 - **The average hides drift.** The fixed ranges held 80% overall, but 72% in November 2025 and 71% in June
-  2026, when forecasts ran 12 gCO2/kWh too low on average. Adjusting to recent errors is what the method of Sanchela
-  & Anand is meant to do, and it will be tested against these ranges.
+  2026, when forecasts ran 12 gCO2/kWh too low on average. The next section tests ranges that adjust to recent errors.
 
 `gridcast ranges` reproduces this from the backtest in about two minutes.
+
+### Ranges that adjust themselves
+
+Here each end of a range moves out after being missed too often, and back in when it is hardly ever missed. Two
+updates were tested: ACI ([Gibbs & Candes, 2021](https://arxiv.org/abs/2106.00170)) and LACI
+([Sanchela & Anand, 2026](https://arxiv.org/abs/2611.37953)), which gives most weight to misses that come in
+clusters. Both were made for one step ahead. Forecasts here cover 48 hours, so each six-hour block adjusts
+separately and learns from an outcome only once it is published, up to two days later.
+
+The rules were committed first: choose the candidate with the best interval score in 2025, and adopt it only if from
+January to June 2026 its weekly gap is clearly smaller and its score no worse. The weekly gap is how far the share
+held in a week was from the promise. Figures for the 80% range ([full table](results/adaptive.md)):
+
+| Method | Held | Lowest to highest month | Weekly gap | Width | Score 2025 | Score Jan-Jun 2026 |
+|---|---:|---:|---:|---:|---:|---:|
+| **Fixed (in use)** | 80.4% | 71% to 87% | 7.6 | 51.6 | 74.8 | 75.5 |
+| ACI, slow (0.02 a day), chosen on 2025 | 79.7% | 72% to 85% | 6.8 | 50.9 | 73.7 | 76.0 |
+| ACI, 0.05 a day, on live trial | 79.9% | 75% to 84% | 5.9 | 51.2 | 74.0 | 74.4 |
+| LACI, best speed (0.02) | 93.0% | 88% to 96% | 13.0 | 79.6 | 85.2 | 90.0 |
+
+- **Not adopted.** In 2026 the chosen version cut the weekly gap by 7.9%, but the 95% interval runs from -11.2 to
+  24.4, so that could be chance.
+- **A faster version looks better, with hindsight.** At 0.05 a day the worst month held 75% instead of 71%, and June
+  2026 held 77%. Over all 15 months its weekly gap was 22% smaller (6.8 to 34.9). But it was picked after seeing these
+  results, so it is only [on trial live](#self-adjusting-ranges-on-trial).
+- **LACI made ranges far too wide here.** Its 80% ranges held 93% of the time. This follows from its design: it
+  averages mostly over bad spells, so it believes misses are more common than they are. The published algorithm did the same
+  on simple simulated errors, one step ahead, where 80% ranges held 90% to 93%. The paper aims for good coverage in
+  every short window and accepts wider ranges. This project's score charges for width.
+- **Differences from the paper:** the two ends adjust separately, the local window uses coverage as it happened, and
+  speeds are per day of outcomes.
+- **Limits:** the drift in November 2025 and June 2026 was already known when this was designed.
+
+`gridcast adaptive` reproduces this in under a minute.
 
 ## Pretrained models
 
@@ -257,6 +290,18 @@ These rules were committed before any of its live forecasts were scored.
 [`models/combination.json`](models/combination.json), learned before July 2026. Once it has forecasts to score, all
 four are compared only on half-hours that all four cover.
 
+### Self-adjusting ranges on trial
+
+From 26 December 2026, each main forecast is also saved with ranges that adjust at 0.05 a day. These rules were
+committed before any of them was issued.
+
+- **Only the ranges differ.** The forecast is the same, and the headline keeps the fixed ranges.
+- **Same half-hours:** both kinds are compared on how often they held, their width and their interval score. Eight
+  weeks are needed before naming a winner, as elsewhere.
+- **Nothing hidden is remembered.** Each run works out the adjustment again from the ranges already issued and the
+  first published reading of each half-hour, so anyone can repeat it from the `data` branch.
+- **It starts from the fixed ranges** and learns only from its own forecasts, so the two will differ little at first.
+
 ## Streaming
 
 ```
@@ -328,6 +373,7 @@ uv run gridcast report --out site
 uv run gridcast features --start 2024-03-08 --end 2026-12-22
 uv run --extra model gridcast backtest
 uv run --extra model gridcast ranges
+uv run --extra model gridcast adaptive
 uv run --extra model gridcast train
 uv run pytest -n auto
 ```
@@ -369,5 +415,6 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Chronos-3 on trial in the live forecasts
 - [x] Weighted combination of both models, on trial live
 - [x] Fix for impossibly low forecasts
-- [ ] Adaptive conformal intervals and drift detection
+- [x] Adaptive conformal intervals: tested, and on trial live
+- [ ] Drift detection
 - [ ] Fuller public dashboard and EV-charging scheduler
