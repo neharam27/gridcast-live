@@ -222,6 +222,8 @@ def main() -> int:
     spread.add_argument("--features", type=Path, help="default: <data>/features.parquet")
     spread.add_argument("--model", default="hybrid", help="model to put ranges around")
     spread.add_argument("--out", type=Path, default=Path("results/ranges.md"))
+    moving = commands.add_parser("adaptive", help="test self-adjusting ranges (run backtest first)")
+    moving.add_argument("--out", type=Path, default=Path("results/adaptive.md"))
     zero = commands.add_parser("zeroshot", help="forecast past data with a pretrained model")
     zero.add_argument("name", help="Hugging Face name, such as amazon/chronos-3-small")
     zero.add_argument("--no-covariates", action="store_true", help="use past carbon readings only")
@@ -275,6 +277,16 @@ def main() -> int:
         result.write_parquet(args.data / "ranges.parquet")
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(ranges.report(result), encoding="utf-8", newline="\n")
+        print(args.out.read_text(encoding="utf-8"))
+        return 0
+    if args.command == "adaptive":
+        from . import adaptive
+
+        table = pl.read_parquet(args.data / "features.parquet")
+        points = pl.read_parquet(args.data / "backtest.parquet").rename({"hybrid": "point"})
+        result = adaptive.run(table, points)
+        result.write_parquet(args.data / "adaptive.parquet")
+        args.out.write_text(adaptive.report(result), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
         return 0
     if args.command == "zeroshot":
