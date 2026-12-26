@@ -224,6 +224,8 @@ def main() -> int:
     spread.add_argument("--out", type=Path, default=Path("results/ranges.md"))
     moving = commands.add_parser("adaptive", help="test self-adjusting ranges (run backtest first)")
     moving.add_argument("--out", type=Path, default=Path("results/adaptive.md"))
+    lean = commands.add_parser("drift", help="test the drift alarm (run backtest and ranges first)")
+    lean.add_argument("--out", type=Path, default=Path("results/drift.md"))
     zero = commands.add_parser("zeroshot", help="forecast past data with a pretrained model")
     zero.add_argument("name", help="Hugging Face name, such as amazon/chronos-3-small")
     zero.add_argument("--no-covariates", action="store_true", help="use past carbon readings only")
@@ -290,6 +292,20 @@ def main() -> int:
         args.out.write_text(adaptive.report(result), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
         print(adjust.save_setup(points, Path("models/ranges.json"))["name"])
+        return 0
+    if args.command == "drift":
+        from . import drift
+
+        known = pl.read_parquet(
+            args.data / "features.parquet", columns=["origin", "step", "target_known_at"]
+        )
+        points = pl.read_parquet(args.data / "backtest.parquet").rename({"hybrid": "point"})
+        ranges = pl.read_parquet(args.data / "ranges.parquet")
+        result = drift.run(points, known)
+        spread = ranges.filter(pl.col("method") == "fixed", pl.col("level") == 0.8)
+        args.out.write_text(drift.report(result, spread), encoding="utf-8", newline="\n")
+        print(args.out.read_text(encoding="utf-8"))
+        drift.save_setup(result["setup"], Path("models/drift.json"))
         return 0
     if args.command == "zeroshot":
         from . import foundation
