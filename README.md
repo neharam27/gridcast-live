@@ -184,6 +184,21 @@ These rules were committed on 25 December 2026, before any live score had been c
   given with a 95% interval that resamples whole weeks.
 - **Nothing is dropped:** misses stay in, including any caused by the holidays the first model did not know about.
 
+### Chronos-3 on trial
+
+From 26 December 2026, Chronos-3 small also forecasts every hour, from the same snapshot as the main model.
+These rules were committed before any of its live forecasts were scored.
+
+- **A trial, not a replacement:** the headline forecast stays the trained hybrid. Forecasts already issued are
+  never swapped between models.
+- **Same half-hours:** Chronos-3, the hybrid and NESO are compared only where all three have a forecast, using
+  the scoring rules above. Eight weeks are needed here too before naming a winner.
+- **Why the small version:** the job runs on GitHub's free machines, which have no graphics card. Its backtest
+  error was 3.4% higher than the base version's. The exact version that was backtested is used.
+- **History:** it reads six weeks, more than the live log holds so far. Older days come from the sources'
+  archives and are downloaded once.
+- **Kept apart:** it runs as a separate job and saves to `challengers/`, so a fault cannot stop the main forecast.
+
 ## Streaming
 
 ```
@@ -293,6 +308,6 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Live scoring against NESO, with rules set in advance
 - [x] Bank holidays and the Christmas period
 - [x] Chronos-2 and Chronos-3, without and with covariates
-- [ ] Chronos-3 in the live forecasts
+- [x] Chronos-3 on trial in the live forecasts
 - [ ] Adaptive conformal intervals and drift detection
 - [ ] Fuller public dashboard and EV-charging scheduler
