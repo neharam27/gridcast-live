@@ -13,9 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pages: read
     outputs:
-      publish: ${{ steps.page.outputs.publish }}
+      saved: ${{ steps.save.outcome == 'success' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,9 +63,67 @@ jobs:
       - name: Check data quality
         if: steps.store.outputs.recent != 'true'
         run: uv run --no-sync gridcast --data ../store check --live
+      - name: Report failures
+        if: always() && (steps.collect.outcome == 'failure' || steps.issue.outcome == 'failure')
+        run: |
+          echo "::error::Collect: ${{ steps.collect.outcome }}. Issue a forecast: ${{ steps.issue.outcome }}."
+          exit 1
+  challenger:
+    needs: collect
+    # Runs apart from the main forecast, so that a problem here cannot affect it.
+    if: always() && needs.collect.outputs.saved == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      HF_HOME: /home/runner/huggingface
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - run: uv sync --locked --no-dev --extra model --extra foundation
+      - run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        id: today
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/huggingface
+          key: chronos-3-small-970fce7
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/past
+          key: past-${{ steps.today.outputs.day }}
+          restore-keys: past-
+      - name: Issue the pretrained model's forecast
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth 1 origin data
+          git worktree add -B data ../store FETCH_HEAD
+          uv run --no-sync gridcast --data ../store challenge --history ~/past
+          cd ../store
+          git add challengers
+          git commit -m "challenger: issued $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push origin data
+  page:
+    needs: [collect, challenger]
+    if: always() && needs.collect.outputs.saved == 'true' # also when a check failed, to show why
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      publish: ${{ steps.page.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - run: uv sync --locked --no-dev --extra model
+      - run: |
+          git fetch --depth 1 origin data
+          git worktree add -B data ../store FETCH_HEAD
       - name: Build the status page
         id: page
-        if: always() && steps.save.outcome == 'success' # also when a check failed, to show why
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -78,17 +135,12 @@ jobs:
             echo "::notice::Status page not published: the Pages source is '$source', not 'workflow'. Set Settings > Pages > Source to GitHub Actions."
           fi
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        if: always() && steps.page.outputs.publish == 'true'
+        if: steps.page.outputs.publish == 'true'
         with:
           path: site
-      - name: Report failures
-        if: always() && (steps.collect.outcome == 'failure' || steps.issue.outcome == 'failure')
-        run: |
-          echo "::error::Collect: ${{ steps.collect.outcome }}. Issue a forecast: ${{ steps.issue.outcome }}."
-          exit 1
   publish:
-    needs: collect
-    if: always() && needs.collect.outputs.publish == 'true'
+    needs: page
+    if: always() && needs.page.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

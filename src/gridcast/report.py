@@ -16,6 +16,7 @@ from . import quality, store
 from .schema import as_of
 
 DAYS = 7
+CHALLENGER = "chronos-3-small"
 HOUR = timedelta(hours=1)
 FEEDS = {
     "carbon_forecast": "NESO carbon forecast",
@@ -50,11 +51,14 @@ def summarise(
     issued: pl.DataFrame | None = None,
     issued_count: int = 0,
     scores: dict | None = None,
+    challenger: pl.DataFrame | None = None,
+    challenge: dict | None = None,
 ) -> dict:
     """Everything the page shows.
 
     `started` is the first snapshot ever saved, and `issued` is this project's newest forecast.
-    `scores` comes from `scoreboard.summary`.
+    `challenger` is the newest forecast of the pretrained model on trial. `scores` and `challenge`
+    come from `scoreboard`.
     """
 
     def series(name: str) -> pl.DataFrame:
@@ -106,6 +110,14 @@ def summarise(
         "issued_at": None if issued is None else issued["issued_at"][0],
         "issued_count": issued_count,
         "scores": scores,
+        "challenge": challenge,
+        "challenger_at": None if challenger is None else challenger["issued_at"][0],
+        "challenger": []
+        if challenger is None
+        else [
+            {"at": at, "value": round(value, 1)}
+            for at, value in challenger.sort("valid_at").select("valid_at", "forecast").iter_rows()
+        ],
         "issued": []
         if issued is None
         else [
@@ -130,11 +142,20 @@ def write(root: Path, out: Path, now: datetime) -> Path:
     path = out / "index.html"
     forecasts = store.forecast_files(root)
     newest = pl.read_parquet(forecasts[-1]) if forecasts else None
-    scores = None
+    scores = challenge = None
     if forecasts:
         from . import scoreboard  # needs the "model" extra, which the page otherwise does not
 
-        scores = scoreboard.summary(scoreboard.load(root, now))
-    summary = summarise(data, now, store.first_snapshot(root), newest, len(forecasts), scores)
+        rows = scoreboard.load(root, now)
+        scores = scoreboard.summary(rows)
+        challenge = scoreboard.challenge(rows, root, CHALLENGER)
+    rivals = store.forecast_files(root, CHALLENGER)
+    # An old forecast beside today's others would mislead.
+    rival = pl.read_parquet(rivals[-1]) if rivals else None
+    if rival is not None and now - rival["issued_at"][0] > 3 * HOUR:
+        rival = None
+    summary = summarise(
+        data, now, store.first_snapshot(root), newest, len(forecasts), scores, rival, challenge
+    )
     path.write_text(render(summary), encoding="utf-8")
     return path

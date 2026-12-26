@@ -88,6 +88,7 @@ details .scroll { max-height: 280px; overflow-y: auto; }
       <span><span class="key" style="border-color:var(--s1)"></span>Measured</span>
       <span><span class="key" style="border-color:var(--s2)"></span>NESO forecast</span>
       <span><span class="key" style="border-color:var(--s3)"></span>GridCast forecast, with its 80% range shaded</span>
+      <span><span class="key" style="border-color:var(--ink);border-top-style:dashed"></span>Chronos-3 forecast, on trial</span>
     </div>
     <div id="chart"></div>
     <details><summary>Show as a table</summary><div class="scroll" id="chart-table"></div></details>
@@ -97,6 +98,11 @@ details .scroll { max-height: 280px; overflow-y: auto; }
     <p class="muted" id="scores-note"></p>
     <div class="scroll" id="scores"></div>
     <p class="muted" id="scores-verdict"></p>
+  </section>
+  <section class="card">
+    <h2>Chronos-3 on trial</h2>
+    <p class="muted" id="trial-note"></p>
+    <div class="scroll" id="trial"></div>
   </section>
   <section class="card">
     <h2>Hours with a saved snapshot</h2>
@@ -218,8 +224,8 @@ const hideTip = () => { tip.hidden = true; };
 function drawChart() {
   const box = $("chart");
   const parse = rows => rows.map(r => ({ ...r, at: time(r.at) }));
-  const actual = parse(data.actual), forecast = parse(data.forecast), ours = parse(data.issued);
-  const known = [...actual, ...forecast, ...ours].filter(p => p.value !== null);
+  const actual = parse(data.actual), forecast = parse(data.forecast), ours = parse(data.issued), rival = parse(data.challenger);
+  const known = [...actual, ...forecast, ...ours, ...rival].filter(p => p.value !== null);
   if (!known.length) { box.replaceChildren(el("p", {}, "No readings to show.")); return; }
 
   const width = box.clientWidth, height = 280, left = 40, right = 12, top = 24, bottom = 40;
@@ -230,7 +236,7 @@ function drawChart() {
   const x = t => left + (t - start) / (end - start || 1) * (width - left - right);
   const y = v => height - bottom - v / limit * (height - top - bottom);
   const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", tabindex: "0",
-    "aria-label": "Measured carbon intensity, NESO's latest forecast and GridCast's own. Use the arrow keys to read values." });
+    "aria-label": "Measured carbon intensity, NESO's latest forecast, GridCast's own and Chronos-3's. Use the arrow keys to read values." });
 
   root.append(svg("text", { x: 0, y: 12 }, "gCO2/kWh"));
   for (let v = 0; v <= limit; v += step) {
@@ -244,7 +250,7 @@ function drawChart() {
     root.append(svg("text", { x: x(t), y: height - 22, "text-anchor": "middle" }, clock(t)));
     root.append(svg("text", { x: x(t), y: height - 6, "text-anchor": "middle" }, day(t)));
   }
-  const draw = (points, color) => {
+  const draw = (points, color, dash) => {
     let path = "", open = false;
     points.forEach((p, i) => {
       if (p.value === null) { open = false; return; }
@@ -255,7 +261,8 @@ function drawChart() {
       open = true;
     });
     root.append(svg("path", { d: path, fill: "none", stroke: color, "stroke-width": 2,
-      "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      "stroke-linejoin": "round", "stroke-linecap": "round",
+      ...(dash ? { "stroke-dasharray": "2 5" } : {}) }));
   };
   if (ours.length) {
     const corner = end => p => `${x(p.at).toFixed(1)},${y(p[end]).toFixed(1)}`;
@@ -265,15 +272,16 @@ function drawChart() {
   draw(actual, "var(--s1)");
   draw(forecast, "var(--s2)");
   draw(ours, "var(--s3)");
+  draw(rival, "var(--ink)", true);
 
   const cross = svg("line", { y1: top, y2: height - bottom, stroke: "var(--muted)", visibility: "hidden" });
   root.append(cross);
-  const times = [...new Set([...actual, ...forecast, ...ours].map(p => p.at))].sort((a, b) => a - b);
+  const times = [...new Set([...actual, ...forecast, ...ours, ...rival].map(p => p.at))].sort((a, b) => a - b);
   let index = times.length - 1;
   const show = (i, clientY) => {
     index = Math.max(0, Math.min(times.length - 1, i));
     const at = times[index], lines = [];
-    for (const [points, color, label] of [[actual, "var(--s1)", "measured"], [forecast, "var(--s2)", "NESO"], [ours, "var(--s3)", "GridCast"]]) {
+    for (const [points, color, label] of [[actual, "var(--s1)", "measured"], [forecast, "var(--s2)", "NESO"], [ours, "var(--s3)", "GridCast"], [rival, "var(--ink)", "Chronos-3"]]) {
       const point = points.find(p => p.at === at);
       const range = point && point.low !== undefined ? ` (${Math.round(point.low)} to ${Math.round(point.high)})` : "";
       if (point) lines.push([color, point.value === null ? "Missing" : Math.round(point.value), label + range]);
@@ -305,6 +313,7 @@ function drawTables() {
   $("chart-note").textContent = data.last_snapshot
     ? `The latest 24 hours of measurements, then the forecasts for the next 48. NESO's was saved at ${stamp(time(data.last_snapshot))}.`
       + (data.issued_at ? ` GridCast's was issued at ${stamp(time(data.issued_at))}, before any of these outcomes.` : "")
+      + (data.challenger_at ? ` Chronos-3's was issued at ${stamp(time(data.challenger_at))}.` : "")
       + " Breaks are missing readings."
     : "";
   const cells = (rows, label) => rows.map(r =>
@@ -312,7 +321,7 @@ function drawTables() {
       r.low === undefined ? "" : `${r.low} to ${r.high}`]);
   $("chart-table").append(table(["Half-hour from", "Type", "gCO2/kWh", "80% range"],
     [...cells(data.actual, "Measured"), ...cells(data.forecast, "NESO forecast"),
-      ...cells(data.issued, "GridCast forecast")], [2, 3]));
+      ...cells(data.issued, "GridCast forecast"), ...cells(data.challenger, "Chronos-3 forecast")], [2, 3]));
 
   $("feeds-note").textContent = `Ages are as they were at ${stamp(time(data.generated))}.`;
   $("feeds").append(table(["Feed", "Status", "Newest", "Age", "Limit"], data.feeds.map(feed => [
@@ -348,6 +357,20 @@ function drawScores() {
     : `Too early to name a winner: that needs ${s.weeks_needed} weeks of forecasts. `, rules);
 }
 
+function drawTrial() {
+  const c = data.challenge;
+  $("trial-note").textContent = "Chronos-3 is Amazon's general forecasting model, never trained on this problem. "
+    + "It forecasts from the same snapshots as GridCast. "
+    + (c ? `Average errors in gCO2/kWh on the same half-hours for all three, from ${plural(c.forecasts, "forecast")} `
+      + `since ${stamp(time(c.first))}. Too early to name a winner.` : "None of its forecasts can be scored yet.");
+  if (!c) return;
+  const line = (label, b) => [label, b.rival.toFixed(1), b.ours.toFixed(1), b.neso.toFixed(1),
+    `${Math.round(100 * b.held_80)}%`, b.count.toLocaleString("en-GB")];
+  $("trial").append(table(["Hours ahead", "Chronos-3", "GridCast", "NESO", "Its 80% range held", "Comparisons"],
+    [...c.leads.map(b => line(`${b.hours_ahead} to ${b.hours_ahead + 6}`, b)), line("All", c.all)],
+    [1, 2, 3, 4, 5]));
+}
+
 function drawHours() {
   const days = new Map();
   for (const h of data.hours) {
@@ -377,7 +400,7 @@ function drawHours() {
   }
 }
 
-drawAge(); drawTables(); drawScores(); drawHours(); drawChart();
+drawAge(); drawTables(); drawScores(); drawTrial(); drawHours(); drawChart();
 setInterval(drawAge, 60e3);
 let drawn = innerWidth;
 addEventListener("resize", () => { if (innerWidth !== drawn) { drawn = innerWidth; drawChart(); } });

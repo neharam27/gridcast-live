@@ -98,6 +98,51 @@ def summary(rows: pl.DataFrame) -> dict | None:
     return result
 
 
+def challenge(rows: pl.DataFrame, root: Path, name: str) -> dict | None:
+    """Score a challenger on exactly the rows that the main forecast and NESO are scored on."""
+    files = store.forecast_files(root, name)
+    if not files:
+        return None
+    theirs = pl.read_parquet(files).select(
+        *KEYS, rival="forecast", rival_low="low_80", rival_high="high_80"
+    )
+    rows = rows.join(theirs, on=KEYS)
+    if rows.is_empty():
+        return None
+    errors = {
+        name: (pl.col(column) - pl.col("actual")).abs().mean()
+        for name, column in (("rival", "rival"), ("ours", "forecast"), ("neso", "neso"))
+    }
+    held = pl.col("actual").is_between(pl.col("rival_low"), pl.col("rival_high"))
+    measures = errors | {"held_80": held.mean(), "count": pl.len()}
+    return {
+        "name": name,
+        "all": rows.select(**measures).row(0, named=True),
+        "leads": rows.group_by("hours_ahead").agg(**measures).sort("hours_ahead").to_dicts(),
+        "forecasts": rows["issued_at"].n_unique(),
+        "first": rows["issued_at"].min(),
+    }
+
+
+def challenge_report(result: dict | None) -> str:
+    if result is None:
+        return "No challenger forecast can be scored yet.\n"
+    lines = [
+        f"{result['name']}: {result['forecasts']} forecasts since {result['first']:%Y-%m-%d %H:%M} "
+        "UTC, all three scored on the same half-hours.",
+        "",
+        "| Hours ahead | Challenger error | GridCast error | NESO error | 80% range held | Pairs |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    blocks = [(f"{b['hours_ahead']}-{b['hours_ahead'] + BUCKET_HOURS}", b) for b in result["leads"]]
+    for name, block in [*blocks, ("All", result["all"])]:
+        lines.append(
+            f"| {name} | {block['rival']:.1f} | {block['ours']:.1f} | {block['neso']:.1f} "
+            f"| {block['held_80']:.0%} | {block['count']:,} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
 def report(result: dict | None) -> str:
     """The scores as Markdown."""
     if result is None:

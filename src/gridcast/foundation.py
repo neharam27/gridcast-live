@@ -87,11 +87,11 @@ def windows(
         yield origin, context - end, item
 
 
-def load(name: str, device: str = "cuda"):
+def load(name: str, device: str = "cuda", revision: str | None = None):
     import chronos
 
     kind = chronos.Chronos3Pipeline if "chronos-3" in name else chronos.Chronos2Pipeline
-    return kind.from_pretrained(name, device_map=device)
+    return kind.from_pretrained(name, device_map=device, revision=revision)
 
 
 def predict(pipeline, items: list[dict], steps: int, batch_size: int) -> np.ndarray:
@@ -147,6 +147,8 @@ def run(
                     )
                 )
         print(f"{part[-1]:%Y-%m-%d}: {min(i + chunk, len(origins))} of {len(origins)}", flush=True)
+    if not tables:
+        raise ValueError(f"No carbon reading in the {MAX_GAP // 2} hours before any issue time")
     return pl.concat(tables).sort("origin", "step")
 
 

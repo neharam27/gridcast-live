@@ -24,13 +24,22 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/gridcast"]
 
-# On Windows, PyPI only has a CPU build of PyTorch.
+# PyPI has a CPU build of PyTorch for Windows and a very large GPU build for Linux. The project needs
+# the opposite: a GPU for backtests on Windows, and a small install for the hourly job on Linux.
 [tool.uv.sources]
-torch = { index = "pytorch-cu126", marker = "sys_platform == 'win32'" }
+torch = [
+  { index = "pytorch-cu126", marker = "sys_platform == 'win32'" },
+  { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
+]
 
 [[tool.uv.index]]
 name = "pytorch-cu126"
 url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.pytest.ini_options]

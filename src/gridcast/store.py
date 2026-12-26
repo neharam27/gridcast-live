@@ -24,13 +24,19 @@ def live_path(root: Path, source: str, now: datetime) -> Path:
     return root / "live" / source / f"{now:%Y-%m-%d}" / f"{now:%H%M%S}.parquet"
 
 
-def forecast_path(root: Path, issued_at: datetime) -> Path:
-    return root / "forecasts" / f"{issued_at:%Y-%m-%d}" / f"{issued_at:%H%M%S}.parquet"
+def _forecasts(root: Path, challenger: str | None) -> Path:
+    return root / "challengers" / challenger if challenger else root / "forecasts"
 
 
-def forecast_files(root: Path) -> list[Path]:
+def forecast_path(root: Path, issued_at: datetime, challenger: str | None = None) -> Path:
+    """Where a forecast is saved: the project's own, or a named challenger's."""
+    folder = _forecasts(root, challenger)
+    return folder / f"{issued_at:%Y-%m-%d}" / f"{issued_at:%H%M%S}.parquet"
+
+
+def forecast_files(root: Path, challenger: str | None = None) -> list[Path]:
     """Every forecast issued so far, oldest first."""
-    return sorted(root.glob("forecasts/*/*.parquet"))
+    return sorted(_forecasts(root, challenger).glob("*/*.parquet"))
 
 
 def history_path(root: Path, name: str, start: datetime, end: datetime) -> Path:

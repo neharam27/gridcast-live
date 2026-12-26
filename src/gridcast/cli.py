@@ -234,6 +234,8 @@ def main() -> int:
     fit.add_argument("--models", type=Path, default=Path("models"))
     send = commands.add_parser("issue", help="forecast from the newest snapshot and save it")
     send.add_argument("--models", type=Path, default=Path("models"))
+    rival = commands.add_parser("challenge", help="issue a pretrained model's forecast as well")
+    rival.add_argument("--history", type=Path, required=True, help="folder for downloaded history")
     commands.add_parser("score", help="score the live forecasts against NESO's")
     page = commands.add_parser("report", help="write the status page")
     page.add_argument("--out", type=Path, required=True, help="folder for index.html")
@@ -314,10 +316,30 @@ def main() -> int:
 
         print(live.issue(args.data, args.models, now))
         return 0
+    if args.command == "challenge":
+        from . import challenger, foundation
+
+        end = now.replace(hour=0, minute=0, second=0) - timedelta(days=1)
+        start = end - timedelta(days=challenger.DAYS - 2)
+        with make_client() as client:
+            # One day at a time, so that finished days are never downloaded again.
+            for day, after in chunks(start, end, 1):
+                if backfill(args.history, client, challenger.SOURCES, day, after, now):
+                    print(f"History for {day:%Y-%m-%d} is incomplete", file=sys.stderr)
+        challenger.trim(args.history, now)
+        name = f"amazon/{challenger.NAME}"
+        pipeline = foundation.load(name, "cpu", challenger.REVISION)
+        # Downloading and loading take time, and the forecast must not cover the past.
+        now = datetime.now(UTC).replace(microsecond=0)
+        print(challenger.issue(args.data, args.history, now, pipeline))
+        return 0
     if args.command == "score":
         from . import scoreboard
 
-        print(scoreboard.report(scoreboard.summary(scoreboard.load(args.data, now))), end="")
+        rows = scoreboard.load(args.data, now)
+        print(scoreboard.report(scoreboard.summary(rows)))
+        rival = scoreboard.challenge(rows, args.data, report.CHALLENGER)
+        print(scoreboard.challenge_report(rival), end="")
         return 0
     if args.command == "report":
         print(report.write(args.data, args.out, now))
