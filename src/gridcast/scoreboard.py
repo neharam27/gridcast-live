@@ -98,27 +98,34 @@ def summary(rows: pl.DataFrame) -> dict | None:
     return result
 
 
-def challenge(rows: pl.DataFrame, root: Path, name: str) -> dict | None:
-    """Score a challenger on exactly the rows that the main forecast and NESO are scored on."""
-    files = store.forecast_files(root, name)
-    if not files:
+def challenge(rows: pl.DataFrame, root: Path, names: dict[str, str]) -> dict | None:
+    """Score forecasts on trial, on exactly the rows that all of them and the main one cover.
+
+    `names` maps each trial forecast's folder to its label.
+    """
+    models = {"GridCast": "forecast", "NESO": "neso"}
+    held = {}
+    for number, (name, label) in enumerate(names.items()):
+        files = store.forecast_files(root, name)
+        if not files:
+            continue
+        part = pl.read_parquet(files).select(
+            *KEYS,
+            pl.col("forecast", "low_80", "high_80").name.suffix(f"_{number}"),
+        )
+        rows = rows.join(part, on=KEYS)
+        models[label] = f"forecast_{number}"
+        held[label] = pl.col("actual").is_between(f"low_80_{number}", f"high_80_{number}")
+    if not held or rows.is_empty():
         return None
-    theirs = pl.read_parquet(files).select(
-        *KEYS, rival="forecast", rival_low="low_80", rival_high="high_80"
-    )
-    rows = rows.join(theirs, on=KEYS)
-    if rows.is_empty():
-        return None
-    errors = {
-        name: (pl.col(column) - pl.col("actual")).abs().mean()
-        for name, column in (("rival", "rival"), ("ours", "forecast"), ("neso", "neso"))
-    }
-    held = pl.col("actual").is_between(pl.col("rival_low"), pl.col("rival_high"))
-    measures = errors | {"held_80": held.mean(), "count": pl.len()}
+    measures = {name: (pl.col(c) - pl.col("actual")).abs().mean() for name, c in models.items()}
+    measures["count"] = pl.len()
+    by_lead = rows.group_by("hours_ahead").agg(**measures).sort("hours_ahead")
     return {
-        "name": name,
+        "models": list(models),
         "all": rows.select(**measures).row(0, named=True),
-        "leads": rows.group_by("hours_ahead").agg(**measures).sort("hours_ahead").to_dicts(),
+        "leads": by_lead.to_dicts(),
+        "held_80": rows.select(**{name: test.mean() for name, test in held.items()}).to_dicts()[0],
         "forecasts": rows["issued_at"].n_unique(),
         "first": rows["issued_at"].min(),
     }
@@ -126,21 +133,21 @@ def challenge(rows: pl.DataFrame, root: Path, name: str) -> dict | None:
 
 def challenge_report(result: dict | None) -> str:
     if result is None:
-        return "No challenger forecast can be scored yet.\n"
+        return "No forecast on trial can be scored yet.\n"
+    names = result["models"]
     lines = [
-        f"{result['name']}: {result['forecasts']} forecasts since {result['first']:%Y-%m-%d %H:%M} "
-        "UTC, all three scored on the same half-hours.",
+        f"On trial: {result['forecasts']} forecasts since {result['first']:%Y-%m-%d %H:%M} UTC, "
+        "all scored on the same half-hours.",
         "",
-        "| Hours ahead | Challenger error | GridCast error | NESO error | 80% range held | Pairs |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| Hours ahead | " + " | ".join(names) + " | Pairs |",
+        "|---|" + "---:|" * (len(names) + 1),
     ]
     blocks = [(f"{b['hours_ahead']}-{b['hours_ahead'] + BUCKET_HOURS}", b) for b in result["leads"]]
-    for name, block in [*blocks, ("All", result["all"])]:
-        lines.append(
-            f"| {name} | {block['rival']:.1f} | {block['ours']:.1f} | {block['neso']:.1f} "
-            f"| {block['held_80']:.0%} | {block['count']:,} |"
-        )
-    return "\n".join(lines) + "\n"
+    for label, block in [*blocks, ("All", result["all"])]:
+        errors = " | ".join(f"{block[name]:.1f}" for name in names)
+        lines.append(f"| {label} | {errors} | {block['count']:,} |")
+    held = ", ".join(f"{name} {share:.0%}" for name, share in result["held_80"].items())
+    return "\n".join([*lines, "", f"80% ranges held: {held}."]) + "\n"
 
 
 def report(result: dict | None) -> str:

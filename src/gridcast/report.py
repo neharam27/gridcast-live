@@ -17,6 +17,7 @@ from .schema import as_of
 
 DAYS = 7
 CHALLENGER = "chronos-3-small"
+TRIAL = {"chronos-3-small": "Chronos-3", "combination": "Combination"}
 HOUR = timedelta(hours=1)
 FEEDS = {
     "carbon_forecast": "NESO carbon forecast",
@@ -148,7 +149,7 @@ def write(root: Path, out: Path, now: datetime) -> Path:
 
         rows = scoreboard.load(root, now)
         scores = scoreboard.summary(rows)
-        challenge = scoreboard.challenge(rows, root, CHALLENGER)
+        challenge = scoreboard.challenge(rows, root, TRIAL)
     rivals = store.forecast_files(root, CHALLENGER)
     # An old forecast beside today's others would mislead.
     rival = pl.read_parquet(rivals[-1]) if rivals else None

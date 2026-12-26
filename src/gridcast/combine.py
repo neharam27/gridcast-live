@@ -6,14 +6,18 @@ better, and the combination is used only if it clearly beats both models. "Clear
 score, averaged over both levels, is used.
 """
 
+import json
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import polars as pl
 
+from . import store
 from .backtest import HOLDOUT, improvement, lead_bucket, months
 from .backtest import report as score_report
+from .live import FORECAST
 from .ranges import LEVELS, fixed
 from .ranges import score as range_score
 
@@ -161,3 +165,56 @@ def report(table: pl.DataFrame) -> str:
         f"- Ranges: {best}.",
     ]
     return "\n".join(lines) + "\n"
+
+
+def save_weights(table: pl.DataFrame, path: Path) -> dict:
+    """Store the weights for live use, learned from the whole backtest.
+
+    The last forecasts reach two days into the locked period, so those readings are left out.
+    """
+    table = table.filter(pl.col("valid_at") < HOLDOUT)
+    weights = dict(sorted(best_weights(table).items()))
+    content = {
+        "name": f"combination-{table['origin'].max():%Y-%m-%d}",
+        "partner": "chronos-3-small",
+        "hybrid_share": {str(block): round(weight, 2) for block, weight in weights.items()},
+    }
+    path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return content
+
+
+def blend(ours: pl.DataFrame, theirs: pl.DataFrame, weights: dict) -> pl.DataFrame:
+    """Combine two issued forecasts from the same snapshot, for periods that both cover."""
+    if ours["issued_at"].unique().to_list() != theirs["issued_at"].unique().to_list():
+        raise ValueError("The two forecasts were not issued from the same snapshot")
+    share = {int(block): weight for block, weight in weights["hybrid_share"].items()}
+    first = pl.col("issued_at").dt.offset_by("30m").dt.offset_by("-1us").dt.truncate("30m")
+    ends = [name for name in FORECAST if name.startswith(("low_", "high_"))]
+    return (
+        ours.join(theirs, on=["issued_at", "valid_at"], suffix="_theirs")
+        .with_columns(step=(pl.col("valid_at") - first).dt.total_minutes() // 30)
+        .with_columns(_share=lead_bucket().replace_strict(share, return_dtype=pl.Float64))
+        .with_columns(
+            forecast=pl.col("_share") * pl.col("forecast")
+            + (1 - pl.col("_share")) * pl.col("forecast_theirs"),
+            model=pl.lit(weights["name"]),
+            **{end: (pl.col(end) + pl.col(f"{end}_theirs")) / 2 for end in ends},
+        )
+        .sort("valid_at")
+        .select(pl.col(name).cast(dtype) for name, dtype in FORECAST.items())
+    )
+
+
+def issue(root: Path, partner: Path, weights: Path, now: datetime) -> Path:
+    """Combine the partner's new forecast with the main one, and save the result once."""
+    theirs = pl.read_parquet(partner)
+    issued_at = theirs["issued_at"][0]
+    main = store.forecast_path(root, issued_at)
+    if not main.exists():
+        raise FileNotFoundError(f"No main forecast from the same snapshot: {main}")
+    content = json.loads(weights.read_text(encoding="utf-8"))
+    result = blend(pl.read_parquet(main), theirs, content).filter(pl.col("valid_at") > now)
+    path = store.forecast_path(root, issued_at, "combination")
+    if path.exists():
+        raise FileExistsError(f"{path} was already issued")
+    return store.write(result, path, FORECAST)

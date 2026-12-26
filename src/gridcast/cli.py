@@ -314,6 +314,7 @@ def main() -> int:
         )
         args.out.write_text(combine.report(table), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
+        print(combine.save_weights(table, Path("models/combination.json")))
         return 0
     if args.command == "train":
         from . import live
@@ -331,7 +332,7 @@ def main() -> int:
         print(live.issue(args.data, args.models, now))
         return 0
     if args.command == "challenge":
-        from . import challenger, foundation
+        from . import challenger, combine, foundation
 
         end = now.replace(hour=0, minute=0, second=0) - timedelta(days=1)
         start = end - timedelta(days=challenger.DAYS - 2)
@@ -345,14 +346,21 @@ def main() -> int:
         pipeline = foundation.load(name, "cpu", challenger.REVISION)
         # Downloading and loading take time, and the forecast must not cover the past.
         now = datetime.now(UTC).replace(microsecond=0)
-        print(challenger.issue(args.data, args.history, now, pipeline))
+        path = challenger.issue(args.data, args.history, now, pipeline)
+        print(path)
+        now = datetime.now(UTC).replace(microsecond=0)
+        try:
+            print(combine.issue(args.data, path, Path("models/combination.json"), now))
+        except FileNotFoundError as error:
+            # The partner's forecast is still worth keeping.
+            print(f"::warning::No combination: {error}")
         return 0
     if args.command == "score":
         from . import scoreboard
 
         rows = scoreboard.load(args.data, now)
         print(scoreboard.report(scoreboard.summary(rows)))
-        rival = scoreboard.challenge(rows, args.data, report.CHALLENGER)
+        rival = scoreboard.challenge(rows, args.data, report.TRIAL)
         print(scoreboard.challenge_report(rival), end="")
         return 0
     if args.command == "report":

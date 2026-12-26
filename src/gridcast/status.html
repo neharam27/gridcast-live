@@ -100,9 +100,10 @@ details .scroll { max-height: 280px; overflow-y: auto; }
     <p class="muted" id="scores-verdict"></p>
   </section>
   <section class="card">
-    <h2>Chronos-3 on trial</h2>
+    <h2>On trial: Chronos-3 and a combination</h2>
     <p class="muted" id="trial-note"></p>
     <div class="scroll" id="trial"></div>
+    <p class="muted" id="trial-held"></p>
   </section>
   <section class="card">
     <h2>Hours with a saved snapshot</h2>
@@ -360,15 +361,17 @@ function drawScores() {
 function drawTrial() {
   const c = data.challenge;
   $("trial-note").textContent = "Chronos-3 is Amazon's general forecasting model, never trained on this problem. "
-    + "It forecasts from the same snapshots as GridCast. "
-    + (c ? `Average errors in gCO2/kWh on the same half-hours for all three, from ${plural(c.forecasts, "forecast")} `
-      + `since ${stamp(time(c.first))}. Too early to name a winner.` : "None of its forecasts can be scored yet.");
+    + "The combination is a weighted average of it and GridCast. Both use the same snapshots as GridCast. "
+    + (c ? `Average errors in gCO2/kWh on the same half-hours for all, from ${plural(c.forecasts, "forecast")} `
+      + `since ${stamp(time(c.first))}. Too early to name a winner.` : "They cannot be scored yet.");
   if (!c) return;
-  const line = (label, b) => [label, b.rival.toFixed(1), b.ours.toFixed(1), b.neso.toFixed(1),
-    `${Math.round(100 * b.held_80)}%`, b.count.toLocaleString("en-GB")];
-  $("trial").append(table(["Hours ahead", "Chronos-3", "GridCast", "NESO", "Its 80% range held", "Comparisons"],
+  const line = (label, b) => [label, ...c.models.map(name => b[name].toFixed(1)), b.count.toLocaleString("en-GB")];
+  const headings = ["Hours ahead", ...c.models, "Comparisons"];
+  $("trial").append(table(headings,
     [...c.leads.map(b => line(`${b.hours_ahead} to ${b.hours_ahead + 6}`, b)), line("All", c.all)],
-    [1, 2, 3, 4, 5]));
+    headings.map((_, i) => i).slice(1)));
+  $("trial-held").textContent = "80% ranges held: "
+    + Object.entries(c.held_80).map(([name, share]) => `${name} ${Math.round(100 * share)}%`).join(", ") + ".";
 }
 
 function drawHours() {

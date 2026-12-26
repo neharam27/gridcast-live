@@ -148,6 +148,30 @@ continue it, from February 2025 to June 2026 ([full table](results/zeroshot.md))
 - **Limits:** Amazon states that Chronos-3 saw no data after 15 January 2025, which cannot be checked here.
   Six variants were tried, so the best one's lead may be slightly flattering. The holdout is still unused.
 
+### Combining the two models
+
+The hybrid and Chronos-3 make different mistakes, so a mix of the two can beat both. This uses Chronos-3 small, the
+version that runs live, over the same 17 months ([full table](results/combination.md)):
+
+| Model | Average error | 80% range held | 80% range width |
+|---|---:|---:|---:|
+| **Weighted combination** | **14.7** | 81.9% | 49.1 |
+| Plain average | 14.8 | - | - |
+| Chronos-3 small | 15.6 | 76.2% | 45.0 |
+| Trained hybrid | 16.8 | 79.5% | 53.2 |
+
+- **It beats both parts:** by 12.2% against the hybrid (95% interval 9.6 to 14.9) and 5.9% against Chronos-3 small
+  (3.8 to 8.1).
+- **How it works:** weights for each six-hour block are relearned monthly from earlier outcomes only. Chronos-3 gets
+  85% of the weight in the first six hours, and half by the second day.
+- **Weights add little:** they cut the plain average's error by only 0.5% (0.2 to 0.9).
+- **Ranges** average the two models' range ends. Ranges are scored from April 2025, once there are errors to learn from.
+- **Limits:** the choice between methods followed rules written into the code first. But an earlier look at averaging
+  the hybrid with Chronos-3 base, over the same months, had already shown promise. The locked period and the live
+  scores are the independent tests.
+
+To reproduce the combination, run `gridcast combine` after the steps below.
+
 To reproduce, run `uv sync --extra foundation`, then `gridcast zeroshot amazon/chronos-3-base` for each model
 (with `--no-covariates` for the first column) and `gridcast compare`. All six took about 25 minutes on a laptop
 graphics card with 4 GB.
@@ -184,7 +208,7 @@ These rules were committed on 25 December 2026, before any live score had been c
   given with a 95% interval that resamples whole weeks.
 - **Nothing is dropped:** misses stay in, including any caused by the holidays the first model did not know about.
 
-### Chronos-3 on trial
+### Chronos-3 and a combination on trial
 
 From 26 December 2026, Chronos-3 small also forecasts every hour, from the same snapshot as the main model.
 These rules were committed before any of its live forecasts were scored.
@@ -198,6 +222,10 @@ These rules were committed before any of its live forecasts were scored.
 - **History:** it reads six weeks, more than the live log holds so far. Older days come from the sources'
   archives and are downloaded once.
 - **Kept apart:** it runs as a separate job and saves to `challengers/`, so a fault cannot stop the main forecast.
+
+**The combination** is issued straight after Chronos-3, from the two forecasts just saved. It uses the weights in
+[`models/combination.json`](models/combination.json), learned before July 2026. Once it has forecasts to score, all
+four are compared only on half-hours that all four cover.
 
 ## Streaming
 
@@ -309,5 +337,6 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Bank holidays and the Christmas period
 - [x] Chronos-2 and Chronos-3, without and with covariates
 - [x] Chronos-3 on trial in the live forecasts
+- [x] Weighted combination of both models, on trial live
 - [ ] Adaptive conformal intervals and drift detection
 - [ ] Fuller public dashboard and EV-charging scheduler

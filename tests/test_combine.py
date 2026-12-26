@@ -6,7 +6,12 @@ import pytest
 
 pytest.importorskip("lightgbm")
 
-from gridcast.combine import best_weights, join, points, report, spans
+from test_scoreboard import FIRST, HOUR, ISSUED, issued
+
+from gridcast import store
+from gridcast.backtest import HOLDOUT
+from gridcast.combine import best_weights, blend, issue, join, points, report, save_weights, spans
+from gridcast.live import FORECAST
 
 START = datetime(2025, 2, 1, tzinfo=UTC)
 HALF = timedelta(minutes=30)
@@ -82,7 +87,51 @@ def test_decisions_follow_the_rules():
     assert "so the weighted is used" in report(join(*tables(ours=3, theirs=40)))
 
 
+def test_stored_weights_ignore_readings_in_the_locked_period(tmp_path):
+    own, rival, fixed = tables(days=60, start=datetime(2026, 5, 2, tzinfo=UTC))
+    assert own["valid_at"].max() > HOLDOUT
+    changed = own.with_columns(
+        target=pl.when(pl.col("valid_at") >= HOLDOUT).then(pl.lit(9999.0)).otherwise("target")
+    )
+    a, b = (save_weights(join(t, rival, fixed), tmp_path / "w.json") for t in (own, changed))
+    assert a == b
+
+
 def test_locked_holdout_is_refused():
     late = tables(days=3, start=datetime(2026, 6, 29, tzinfo=UTC))
     with pytest.raises(ValueError, match="reserved"):
         join(*late)
+
+
+WEIGHTS = {"name": "combination-x", "hybrid_share": {str(b): b / 100 for b in range(0, 48, 6)}}
+
+
+def test_live_blend_uses_the_weight_for_each_lead():
+    result = blend(issued(value=100.0), issued(value=200.0), WEIGHTS)
+    assert result.schema == pl.Schema(FORECAST)
+    assert result["valid_at"][0] == FIRST
+    assert result["forecast"].to_list()[:12] == [200.0] * 12  # share 0 for the first six hours
+    assert result["forecast"][12] == pytest.approx(194)
+    assert result["forecast"][-1] == pytest.approx(158)
+    assert (result["low_80"][0], result["high_80"][0]) == (140, 160)  # ends are averaged
+
+
+def test_live_blend_needs_the_same_snapshot():
+    with pytest.raises(ValueError, match="same snapshot"):
+        blend(issued(), issued(ISSUED + HOUR), WEIGHTS)
+
+
+def test_combination_is_issued_once_and_only_for_the_future(tmp_path):
+    weights = tmp_path / "weights.json"
+    content = save_weights(join(*tables(ours=3, theirs=12)), weights)
+    assert set(content["hybrid_share"]) == {str(b) for b in range(0, 48, 6)}
+    partner = store.forecast_path(tmp_path, ISSUED, "chronos-3-small")
+    store.write(issued(value=200.0), partner, FORECAST)
+    with pytest.raises(FileNotFoundError, match="same snapshot"):
+        issue(tmp_path, partner, weights, ISSUED)
+    store.write(issued(value=100.0), store.forecast_path(tmp_path, ISSUED), FORECAST)
+    path = issue(tmp_path, partner, weights, FIRST)
+    assert path.parts[-3] == "combination"
+    assert pl.read_parquet(path)["valid_at"].min() == FIRST + HALF
+    with pytest.raises(FileExistsError):
+        issue(tmp_path, partner, weights, FIRST)

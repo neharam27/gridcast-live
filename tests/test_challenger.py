@@ -12,7 +12,7 @@ from test_scoreboard import FIRST, HALF, HOUR, ISSUED, LATE, actual, issued, the
 
 from gridcast import challenger, store
 from gridcast.live import FORECAST
-from gridcast.report import write
+from gridcast.report import TRIAL, write
 from gridcast.schema import frame
 from gridcast.scoreboard import challenge, challenge_report, load, pairs
 
@@ -90,18 +90,25 @@ def test_challenger_is_scored_on_the_same_rows_as_the_others(tmp_path):
         store.write(issued(at, 100.0), store.forecast_path(tmp_path, at), FORECAST)
     rows = load(tmp_path, LATE)
     assert rows.height == 2
-    assert challenge(rows, tmp_path, "chronos-3-small") is None
-    assert "No challenger" in challenge_report(None)
+    assert challenge(rows, tmp_path, TRIAL) is None
+    assert "No forecast on trial" in challenge_report(None)
 
-    # The challenger joined an hour later, so only that forecast counts, for all three.
+    # Chronos-3 joined an hour later, so only that forecast counts, for every model.
     path = store.forecast_path(tmp_path, later, "chronos-3-small")
     store.write(issued(later, 112.0), path, FORECAST)
-    result = challenge(rows, tmp_path, "chronos-3-small")
-    assert result["all"] == {"rival": 3, "ours": 15, "neso": 25, "held_80": 1, "count": 1}
-    assert "| All | 3.0 | 15.0 | 25.0 | 100% | 1 |" in challenge_report(result)
+    result = challenge(rows, tmp_path, TRIAL)
+    assert result["all"] == {"GridCast": 15, "NESO": 25, "Chronos-3": 3, "count": 1}
+    assert result["held_80"] == {"Chronos-3": 1}
+
+    path = store.forecast_path(tmp_path, later, "combination")
+    store.write(issued(later, 104.0), path, FORECAST)
+    result = challenge(rows, tmp_path, TRIAL)
+    assert result["all"]["Combination"] == 11
+    assert result["held_80"] == {"Chronos-3": 1, "Combination": 0}
+    assert "| All | 15.0 | 25.0 | 3.0 | 11.0 | 1 |" in challenge_report(result)
 
     page = embedded(write(tmp_path, tmp_path / "site", later + HOUR).read_text(encoding="utf-8"))
-    assert page["challenge"]["all"]["rival"] == 3
+    assert page["challenge"]["all"]["Chronos-3"] == 3
     assert len(page["challenger"]) == 96
     assert (
         embedded(write(tmp_path, tmp_path / "site", LATE).read_text(encoding="utf-8"))["challenger"]
