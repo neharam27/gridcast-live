@@ -48,6 +48,7 @@ class LiveModel:
             "trained_until": self.trained_until.isoformat(),
             "inputs": self.hybrid.inputs,
             "linear": blocks,
+            "log": self.hybrid.linear.log,
             "trees": self.hybrid.trees.model_to_string(),
             "offsets": self.offsets,
         }
@@ -68,7 +69,7 @@ class LiveModel:
         return cls(
             content["name"],
             datetime.fromisoformat(content["trained_until"]),
-            Hybrid(content["inputs"], Linear(blocks), trees),
+            Hybrid(content["inputs"], Linear(blocks, content.get("log", False)), trees),
             content["offsets"],
         )
 

@@ -232,6 +232,8 @@ def main() -> int:
     both = commands.add_parser("combine", help="test combining the hybrid with Chronos-3")
     both.add_argument("--model", default="chronos-3-small")
     both.add_argument("--out", type=Path, default=Path("results/combination.md"))
+    fixes = commands.add_parser("variants", help="test fixes for the hybrid's very low forecasts")
+    fixes.add_argument("--out", type=Path, default=Path("results/variants.md"))
     fit = commands.add_parser("train", help="train the live model (run backtest first)")
     fit.add_argument("--features", type=Path, help="default: <data>/features.parquet")
     fit.add_argument("--models", type=Path, default=Path("models"))
@@ -315,6 +317,16 @@ def main() -> int:
         args.out.write_text(combine.report(table), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
         print(combine.save_weights(table, Path("models/combination.json")))
+        return 0
+    if args.command == "variants":
+        from . import backtest, variants
+
+        table = pl.read_parquet(args.data / "features.parquet")
+        rows = backtest.run(table, variants.CANDIDATES)
+        rows = variants.add_reference(rows, pl.read_parquet(args.data / "backtest.parquet"))
+        rows.write_parquet(args.data / "variants.parquet")
+        args.out.write_text(variants.report(rows), encoding="utf-8", newline="\n")
+        print(args.out.read_text(encoding="utf-8"))
         return 0
     if args.command == "train":
         from . import live
