@@ -229,6 +229,9 @@ def main() -> int:
     zero.add_argument("--batch", type=int, default=64)
     against = commands.add_parser("compare", help="compare zero-shot forecasts with the hybrid")
     against.add_argument("--out", type=Path, default=Path("results/zeroshot.md"))
+    both = commands.add_parser("combine", help="test combining the hybrid with Chronos-3")
+    both.add_argument("--model", default="chronos-3-small")
+    both.add_argument("--out", type=Path, default=Path("results/combination.md"))
     fit = commands.add_parser("train", help="train the live model (run backtest first)")
     fit.add_argument("--features", type=Path, help="default: <data>/features.parquet")
     fit.add_argument("--models", type=Path, default=Path("models"))
@@ -300,6 +303,17 @@ def main() -> int:
         )
         args.out.write_text(text, encoding="utf-8", newline="\n")
         print(text)
+        return 0
+    if args.command == "combine":
+        from . import combine
+
+        table = combine.join(
+            pl.read_parquet(args.data / "backtest.parquet"),
+            pl.read_parquet(args.data / "zeroshot" / f"{args.model}.parquet"),
+            pl.read_parquet(args.data / "ranges.parquet"),
+        )
+        args.out.write_text(combine.report(table), encoding="utf-8", newline="\n")
+        print(args.out.read_text(encoding="utf-8"))
         return 0
     if args.command == "train":
         from . import live
