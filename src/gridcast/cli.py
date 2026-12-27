@@ -238,6 +238,8 @@ def main() -> int:
     both.add_argument("--out", type=Path, default=Path("results/combination.md"))
     plug = commands.add_parser("schedule", help="test car charging plans (run zeroshot first)")
     plug.add_argument("--out", type=Path, default=Path("results/schedule.md"))
+    less = commands.add_parser("ablation", help="retrain without each data source (takes long)")
+    less.add_argument("--out", type=Path, default=Path("results/ablation.md"))
     fixes = commands.add_parser("variants", help="test fixes for the hybrid's very low forecasts")
     fixes.add_argument("--out", type=Path, default=Path("results/variants.md"))
     fit = commands.add_parser("train", help="train the live model (run backtest first)")
@@ -365,6 +367,15 @@ def main() -> int:
         content = schedule.setup(rows, readings)
         schedule.save_setup(content)
         figures.save(content["cases"], Path("docs"))
+        return 0
+    if args.command == "ablation":
+        from . import ablation
+
+        folder = args.data / "ablation"
+        ablation.backtest(pl.read_parquet(args.data / "features.parquet"), folder)
+        rows = ablation.load(folder, pl.read_parquet(args.data / "backtest.parquet"))
+        args.out.write_text(ablation.report(rows), encoding="utf-8", newline="\n")
+        print(args.out.read_text(encoding="utf-8"))
         return 0
     if args.command == "variants":
         from . import backtest, variants
