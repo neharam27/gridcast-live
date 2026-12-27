@@ -196,8 +196,9 @@ function drawCarRecord() {
   const main = c.cases[0];
   $("car-tested").textContent = `Tested on past data from February 2025 to June 2026. Overnight, a plain timer set to the usually `
     + `cleanest hours already does most of the work, and the forecast ${main.against_timer[1] > 0 ? "adds a little" : "does not clearly add anything"}. `
-    + "It helps far more if you can choose between days. Charging in one go did about as well as stopping and starting. "
-    + "Figures use the average carbon of all electricity, so real savings can differ. Carbon cut by using GridCast, with 95% intervals:";
+    + "It helps far more if you can choose between days. In the final test on July to December 2026, the overnight gain over a timer "
+    + "was too small to be sure of (0.9%), while a day and a half still gave 22.7%. Charging in one go did about as well as stopping and starting. "
+    + "Figures use the average carbon of all electricity, so real savings can differ. Carbon cut by using GridCast up to June 2026, with 95% intervals:";
   $("car-cases").append(table(["Plugged in", "Compared with charging right away", "Compared with a timer"],
     c.cases.map(row => [names[row.name] || row.name, cut(row.against_right_away), cut(row.against_timer)]), [1, 2]));
   const live = c.live;

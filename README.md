@@ -15,9 +15,9 @@ grid operator's own.
 
 1. **A carbon forecast is worth most when you can wait.** Charging a car within one night, a simple timer saves
    almost as much carbon as a forecast. With a second night to choose from, the forecast saves
-   **44%**, against 25% for the timer. [Details](docs/results.md#charging-an-electric-car)
+   **44%**, against 25% for the timer. In the final test: 44% against 27%. [Details](docs/results.md#charging-an-electric-car)
 2. **A trained model and a pretrained one are better together.** Mixing my model with Amazon's Chronos-3, which was
-   never trained on this problem, cut the error by **10%** compared with my model alone. But Chronos-3 needs
+   never trained on this problem, cut the error by **10%** compared with my model alone, and by **14%** in the final test. But Chronos-3 needs
    weather and demand forecasts too: without them, its error doubles.
    [Details](docs/results.md#pretrained-models)
 3. **A method from a 2026 paper did not carry over.** Its self-adjusting ranges, meant to hold 80% of the time, held
@@ -25,6 +25,10 @@ grid operator's own.
    [Details](docs/results.md#ranges-that-adjust-themselves)
 
 These come from backtests on up to 18 months of past data, in which every forecast used only what was known at the time.
+
+**The final test agreed.** I locked away July to December 2026, published the questions, then scored those months once. Of
+nine questions, six got a yes, including the main one. My model's own ranges held slightly too rarely, and for one
+night's charging the forecast no longer clearly beat a timer. [All nine answers](docs/results.md#the-final-test)
 
 **Live, it is too early to say.** Forecasts began on 24 December 2026, and naming a winner needs eight weeks. As of
 27 December the grid operator (NESO) is ahead overall. The [dashboard](https://neharam27.github.io/gridcast-live/) has
@@ -37,7 +41,8 @@ today's scores.
 - **No peeking at the future.** Every value stores when it became known, and tests fail if a later one leaks in.
 - **Rules before results.** For the main choices, how to decide was committed before the results were seen.
 - **Failures stay in.** Ideas that did not work are reported beside those that did.
-- **A locked test period.** July 2026 onwards is kept for one final comparison, which has not been run yet.
+- **A locked test period.** July to December 2026 was scored once, after the
+  [rules were published](https://github.com/neharam27/gridcast-live/commit/2b88be8), and nothing was changed afterwards.
 
 ## How it works
 
@@ -129,6 +134,5 @@ Set `GRIDCAST_BROKER=127.0.0.1:19092` to include the broker tests.
 
 ## What's next
 
-- [ ] The final comparison on the locked period
 - [ ] Eight weeks of live scores
 - [ ] A write-up

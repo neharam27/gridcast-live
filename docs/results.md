@@ -3,8 +3,42 @@
 [Back to the overview](../README.md)
 
 Every experiment, including the ones that did not work. Where the rules for a choice were committed
-before its results, the section says so. Everything here uses data from before July 2026. Later data is
-kept for one final test.
+before its results, the section says so. The final test comes first. Every other section uses only data from before
+July 2026.
+
+## The final test
+
+Every model and setting was chosen on data from before July 2026. Issue times from 1 July to 19 December 2026 were then
+scored once. The [rules](../src/gridcast/final.py) were
+[committed before the run](https://github.com/neharam27/gridcast-live/commit/2b88be8)
+([full table](../results/final.md)):
+
+| Question | Final test | Earlier backtest | Answer |
+|---|---:|---:|---|
+| **Does the combination with Chronos-3 beat the hybrid alone?** | **14.2%** less error (9.4 to 19.2) | 10.1% | **Yes** |
+| Does the combination beat Chronos-3 small alone? | 7.4% (2.8 to 11.4) | 8.0% | Yes |
+| Does the hybrid beat LightGBM alone? | 8.6% (4.3 to 13.2) | 7.4% | Yes |
+| Does the hybrid beat the same time on the latest known day? | 56.4% (49.6 to 61.7) | 63.1% | Yes |
+| Did the hybrid's 80% range hold 75% to 85% of the time? | 74.8% | 80.4% | No, just short |
+| Did the combination's 80% range? | 79.6% | 82.4% | Yes |
+| Do self-adjusting ranges have a smaller weekly gap? | 22.8% (-21.1 to 53.8) | 22.0% | Not clearly |
+| Charging overnight: does GridCast beat a timer? | 0.9% less carbon (-0.2 to 2.0) | 1.2% | Not clearly |
+| Charging within a day and a half: does it? | 22.7% (17.3 to 28.1) | 26.0% | Yes |
+
+- **The main finding held.** The combination's average error was 15.7 gCO2/kWh, against 18.3 for the hybrid and 16.9 for
+  Chronos-3 small. It beat the hybrid in all six months.
+- **The hybrid got worse.** Its error rose from 16.2 to 18.3, and reached 23.8 in December. Its ranges, sized on
+  earlier errors, were therefore slightly too narrow.
+- **For one night's charging, a timer does about as well.** The small lead seen earlier did not clearly repeat.
+- **Nothing was changed afterwards.** The hybrid is still the main live forecast. Whether the combination replaces it is
+  decided by the live scores, under [rules set earlier](live.md#chronos-3-and-a-combination-on-trial).
+- **A correction to the rules.** They say that every forecast has readings for its full 48 hours. In fact NESO's record
+  lacks 1.2% of the half-hours, mostly after 18:00 on 19 December. These are left out for every model.
+- **Limits:** NESO is not compared, as it does not say when its past forecasts were issued. The intervals rest on 25 weeks,
+  and only the first question is the main one: with nine, one could pass by luck.
+
+The locked period is now used up. The live scores are the only untouched test left. `gridcast final` refuses to run while
+its result exists, and `gridcast final --rehearse` runs the same steps on January to June 2026.
 
 ## Backtest results
 
@@ -26,9 +60,9 @@ Mean absolute error in gCO2/kWh, January 2025 to June 2026, 48 hours ahead
 - **Why a hybrid:** LightGBM alone lost to the linear model in the first six hours. Trees follow the latest
   reading poorly and cannot go beyond levels seen in training: in January 2025, their first winter,
   LightGBM was 29 too low on average.
-- **Locked holdout:** July 2026 onwards is reserved for one final comparison, and the code refuses to score
+- **Locked holdout:** July 2026 onwards was kept for the [final test](#the-final-test), and the code refuses to score
   it by default. The hybrid, the holiday inputs and the fix for low forecasts were chosen on the period above,
-  so its figures may be slightly flattering.
+  so its figures may be slightly flattering. In the final test its error was 18.3.
 
 `gridcast backtest` reproduces this in about ten minutes.
 
@@ -220,7 +254,7 @@ continue it, from February 2025 to June 2026 ([full table](../results/zeroshot.m
 - **No sharing within a batch.** By default Chronos-3 lets the series in a batch inform each other. In a
   backtest these are different issue times, so earlier forecasts would see later data. It is switched off.
 - **Limits:** Amazon states that Chronos-3 saw no data after 15 January 2025, which cannot be checked here.
-  Six variants were tried, so the best one's lead may be slightly flattering. The holdout is still unused.
+  Six variants were tried, so the best one's lead may be slightly flattering.
 
 ### Combining the two models
 
@@ -241,8 +275,8 @@ version that runs live, over the same 17 months ([full table](../results/combina
 - **Weights add little:** they cut the plain average's error by only 0.4% (0.1 to 0.6).
 - **Ranges** average the two models' range ends. Ranges are scored from April 2025, once there are errors to learn from.
 - **Limits:** the choice between methods followed rules written into the code first. But an earlier look at averaging
-  the hybrid with Chronos-3 base, over the same months, had already shown promise. The locked period and the live
-  scores are the independent tests.
+  the hybrid with Chronos-3 base, over the same months, had already shown promise. The [final test](#the-final-test)
+  and the live scores are the independent tests.
 
 To reproduce the combination, run `gridcast combine` after the steps below.
 
@@ -266,8 +300,8 @@ cleanest on average in all earlier months, which needs no forecast.
 | 08:00 to 18:00, 4 hours | 10.6% | 9.1% | 1.7% (1.0 to 2.4) |
 | **18:00 to 06:00 two days later, 4 hours** | **44.3%** | 24.8% | **26.0%** (23.1 to 28.7) |
 
-- **For one night, a timer is almost enough.** The forecast beats it clearly but only slightly, because the early hours are
-  usually the cleanest anyway.
+- **For one night, a timer is almost enough.** The forecast beat it only slightly, because the early hours are
+  usually the cleanest anyway. In the [final test](#the-final-test) that small lead was no longer clear.
 - **Flexibility is what makes a forecast valuable.** With a choice between two nights, it knows which one is
   cleaner, and a timer does not.
 - **It is close to the limit:** GridCast got 92% of the greatest possible cut in the main case. The combination with
