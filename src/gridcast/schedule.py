@@ -116,15 +116,15 @@ def carbon(
     return {name: float(measured[hours].mean()) for name, hours in picks.items()}
 
 
-def run(points: pl.DataFrame, readings: pl.DataFrame) -> pl.DataFrame:
+def run(points: pl.DataFrame, readings: pl.DataFrame, limit: datetime = HOLDOUT) -> pl.DataFrame:
     """The carbon of every plan for each case and day of the backtest.
 
     `points` has `origin`, `valid_at` and one column per model. `readings` has `valid_at` and
     `target`, and may begin earlier, as the timer learns from every month before the one it is in.
     """
-    if points["origin"].max() >= HOLDOUT:
+    if points["origin"].max() >= limit:
         raise ValueError(f"The period from {HOLDOUT:%Y-%m-%d} is reserved for the final test")
-    readings = readings.filter(pl.col("valid_at") < HOLDOUT, pl.col("target").is_not_null())
+    readings = readings.filter(pl.col("valid_at") < limit, pl.col("target").is_not_null())
     actual = dict(readings.unique("valid_at").select("valid_at", "target").iter_rows())
     issued = {
         origin: {

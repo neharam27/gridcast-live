@@ -99,12 +99,13 @@ def run(
     methods: dict[str, Callable] = METHODS,
     start: datetime = FIRST_TEST,
     workers: int = 4,
+    limit: datetime = HOLDOUT,
 ) -> pl.DataFrame:
     """Ranges for each month from `start`, using only errors that could be seen before it began.
 
     `points` holds past forecasts: origin, step and point.
     """
-    if points["origin"].max() >= HOLDOUT:
+    if points["origin"].max() >= limit:
         raise ValueError(f"The period from {HOLDOUT:%Y-%m-%d} is reserved for the final test")
     rows = table.join(points.select("origin", "step", "point"), on=["origin", "step"])
     rows = rows.filter(pl.col("target").is_not_null(), pl.col("point").is_not_nan())

@@ -24,6 +24,8 @@ Rules set before seeing any result:
 That fixed ranges held too rarely in November 2025 and June 2026 was already known.
 """
 
+from datetime import datetime
+
 import numpy as np
 import polars as pl
 
@@ -123,12 +125,17 @@ def summarise(
     return missed, days
 
 
-def run(table: pl.DataFrame, points: pl.DataFrame, rules: dict = RULES) -> pl.DataFrame:
+def run(
+    table: pl.DataFrame,
+    points: pl.DataFrame,
+    rules: dict = RULES,
+    limit: datetime = HOLDOUT,
+) -> pl.DataFrame:
     """Ranges from each rule for every issue time from FIRST_TEST, in the form `ranges` uses.
 
     Errors are refreshed each month, as for the fixed ranges, so only the levels differ.
     """
-    if points["origin"].max() >= HOLDOUT:
+    if points["origin"].max() >= limit:
         raise ValueError(f"The period from {HOLDOUT:%Y-%m-%d} is reserved for the final test")
     rows = (
         table.select("origin", "step", "valid_at", "target", "target_known_at")

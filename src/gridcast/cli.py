@@ -240,6 +240,11 @@ def main() -> int:
     plug.add_argument("--out", type=Path, default=Path("results/schedule.md"))
     less = commands.add_parser("ablation", help="retrain without each data source (takes long)")
     less.add_argument("--out", type=Path, default=Path("results/ablation.md"))
+    last = commands.add_parser("final", help="the one test on the locked period")
+    last.add_argument("--out", type=Path, default=Path("results/final.md"))
+    last.add_argument(
+        "--rehearse", action="store_true", help="use January to June 2026, and write no results"
+    )
     fixes = commands.add_parser("variants", help="test fixes for the hybrid's very low forecasts")
     fixes.add_argument("--out", type=Path, default=Path("results/variants.md"))
     fit = commands.add_parser("train", help="train the live model (run backtest first)")
@@ -375,6 +380,20 @@ def main() -> int:
         ablation.backtest(pl.read_parquet(args.data / "features.parquet"), folder)
         rows = ablation.load(folder, pl.read_parquet(args.data / "backtest.parquet"))
         args.out.write_text(ablation.report(rows), encoding="utf-8", newline="\n")
+        print(args.out.read_text(encoding="utf-8"))
+        return 0
+    if args.command == "final":
+        from . import final
+
+        if args.rehearse:
+            start, end = datetime(2026, 1, 1, tzinfo=UTC), final.HOLDOUT
+            print(final.run(args.data, args.data / "rehearsal", start, end))
+            return 0
+        if args.out.exists():
+            parser.error(f"the final test was already run: see {args.out}")
+        args.out.write_text(
+            final.run(args.data, args.data / "final"), encoding="utf-8", newline="\n"
+        )
         print(args.out.read_text(encoding="utf-8"))
         return 0
     if args.command == "variants":

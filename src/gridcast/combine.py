@@ -29,7 +29,9 @@ WEIGHTS = np.linspace(0, 1, 21)
 VERSION = 2  # raise when the hybrid changes; 2: its trees see its linear forecast
 
 
-def join(ours: pl.DataFrame, theirs: pl.DataFrame, ranges: pl.DataFrame) -> pl.DataFrame:
+def join(
+    ours: pl.DataFrame, theirs: pl.DataFrame, ranges: pl.DataFrame, limit: datetime = HOLDOUT
+) -> pl.DataFrame:
     """One row per forecast half-hour, with both models' forecasts and range ends."""
     keys = ["origin", "step"]
     ends = [f"{end}_{level * 100:.0f}" for level in LEVELS for end in ("low", "high")]
@@ -48,7 +50,7 @@ def join(ours: pl.DataFrame, theirs: pl.DataFrame, ranges: pl.DataFrame) -> pl.D
         part = ranges.filter(pl.col("method") == "fixed", pl.col("level") == level)
         part = part.select(*keys, pl.col("low", "high").name.map(lambda c, n=name: f"h_{c}_{n}"))
         table = table.join(part, on=keys, how="left")
-    if table["origin"].max() >= HOLDOUT:
+    if table["origin"].max() >= limit:
         raise ValueError(f"The period from {HOLDOUT:%Y-%m-%d} is reserved for the final test")
     return table.sort(keys)
 
