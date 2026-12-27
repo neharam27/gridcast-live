@@ -8,7 +8,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import quality, store
+from . import quality, schedule, store
 from .backtest import BUCKET_HOURS, weekly_gain
 from .live import FORECAST
 from .ranges import with_scores
@@ -67,6 +67,20 @@ def load(root: Path, now: datetime) -> pl.DataFrame:
         pl.col("series").is_in(["carbon_forecast", "carbon_actual"])
     )
     return pairs(forecasts, neso.collect(), now)
+
+
+def charging(root: Path, now: datetime) -> dict | None:
+    """How well car charging plans made from the live forecasts turned out."""
+    files = store.forecast_files(root)
+    if not files:
+        return None
+    neso = store.scan(root, "live", "neso").filter(
+        pl.col("series").is_in(["carbon_forecast", "carbon_actual"])
+    )
+    neso = neso.collect()
+    readings = outcomes(neso.filter(pl.col("series") == "carbon_actual"))
+    usual = schedule.load_setup()["profile"]
+    return schedule.live(pl.read_parquet(files), neso, readings, usual, now)
 
 
 def summary(rows: pl.DataFrame) -> dict | None:

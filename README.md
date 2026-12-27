@@ -272,6 +272,39 @@ To reproduce, run `uv sync --extra foundation`, then `gridcast zeroshot amazon/c
 (with `--no-covariates` for the first column) and `gridcast compare`. All six took about 25 minutes on a laptop
 graphics card with 4 GB.
 
+## Charging an electric car
+
+What is the forecast good for? The [live page](https://neharam27.github.io/gridcast-live/) picks the cleanest hours to
+charge a car before it is needed. Plans were tested on every day from February 2025 to June 2026, using the carbon
+measured in the hours each one picked ([full table](results/schedule.md)).
+
+A forecast has to beat more than charging right away. The real rival is a **timer** set to the hours that were
+cleanest on average in all earlier months, which needs no forecast.
+
+| Plugged in, and charging needed | GridCast vs right away | Timer vs right away | GridCast vs timer |
+|---|---:|---:|---:|
+| **18:00 to 07:00, 4 hours (main case)** | **26.1%** less carbon | 25.2% | **1.2%** (0.8 to 1.7) |
+| 18:00 to 07:00, 8 hours | 14.2% | 12.9% | 1.5% (1.3 to 1.8) |
+| 08:00 to 18:00, 4 hours | 10.6% | 9.1% | 1.7% (1.0 to 2.4) |
+| **18:00 to 06:00 two days later, 4 hours** | **44.3%** | 24.8% | **26.0%** (23.1 to 28.7) |
+
+- **For one night, a timer is almost enough.** The forecast beats it clearly but only slightly, because the early hours are
+  usually the cleanest anyway.
+- **Flexibility is what makes a forecast valuable.** With a choice between two nights, it knows which one is
+  cleaner, and a timer does not.
+- **It is close to the limit:** GridCast got 92% of the greatest possible cut in the main case. The combination with
+  Chronos-3 did slightly better, at 26.5% less carbon than charging right away.
+- **Charging in one go** did as well as stopping and starting.
+- **Rules came first:** the main case, the timer and the test for beating it were committed before any result.
+- **Limits:** these figures use the average carbon intensity of all generation. Extra demand is often met by gas, so moving a charge can
+  change real emissions by more or less than this. A 7 kW charger, used every day, is assumed for the 1.1 kg a night saved.
+
+**Live record:** each night, the page also scores the main case with the last forecast issued before 18:00, beside the
+timer, NESO's forecast and the best possible hours. The timer is fixed at what was learned before July 2026. Nights with a missing
+reading or without a forecast from the last three hours are left out for every plan.
+
+`gridcast schedule` reproduces the backtest in under a minute, once `backtest`, `ranges` and `zeroshot amazon/chronos-3-small` have run.
+
 ## Live forecasts
 
 After each hourly snapshot, `gridcast issue` forecasts the next 48 hours from that snapshot and commits the
@@ -397,7 +430,7 @@ GitHub Pages:
 
 - **[Dashboard](https://neharam27.github.io/gridcast-live/):** the next 48 hours with the cleanest three hours of
   the next 24, what was forecast 6, 24 or 42 hours before each recent half-hour beside what happened, live
-  scores, the drift alarm and the trials. Times are UK time.
+  scores, a car-charging planner, the drift alarm and the trials. Times are UK time.
 - **[Data status](https://neharam27.github.io/gridcast-live/status.html):** how old the last snapshot is, which hours
   were missed, how fresh each feed was and any problems found. Times are UTC.
 
@@ -462,4 +495,5 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Adaptive conformal intervals: tested, and on trial live
 - [x] Drift alarm, on the live page
 - [x] Public dashboard: forecast, cleanest hours and track record
-- [ ] EV-charging scheduler
+- [x] EV-charging scheduler, tested against a timer
+- [ ] Final comparison on the locked period, ablations and write-up

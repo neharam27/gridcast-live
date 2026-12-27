@@ -30,6 +30,32 @@ __STYLE__</style>
     <details><summary>Show as a table</summary><div class="scroll" id="chart-table"></div></details>
   </section>
   <section class="card">
+    <h2>When should I charge my car?</h2>
+    <p class="muted">Pick when you need it. The plan uses the cleanest half-hours in GridCast's latest forecast.</p>
+    <form class="fields" id="car">
+      <label>Energy to add, kWh <input type="number" id="car-energy" min="1" max="150" step="1" value="28"></label>
+      <label>Charger <select id="car-power">
+        <option value="2.3">3-pin plug, 2.3 kW</option>
+        <option value="7" selected>Home charger, 7 kW</option>
+        <option value="11">11 kW</option>
+        <option value="22">22 kW</option>
+      </select></label>
+      <label>Ready by <select id="car-ready"></select></label>
+      <label class="check"><input type="checkbox" id="car-block" checked> Charge in one go</label>
+    </form>
+    <div aria-live="polite">
+      <p class="answer" id="car-answer"></p>
+      <p class="muted" id="car-saving"></p>
+      <p id="car-hint"></p>
+    </div>
+    <div id="car-chart"></div>
+    <h3>Does this really save carbon?</h3>
+    <p class="muted" id="car-tested"></p>
+    <div class="scroll" id="car-cases"></div>
+    <p class="muted" id="car-live-note"></p>
+    <div class="scroll" id="car-live"></div>
+  </section>
+  <section class="card">
     <h2>Looking back: what was forecast, and what happened</h2>
     <p class="muted">Choose how long before each half-hour the forecast was made.</p>
     <div class="choices" id="back-choices" role="group" aria-label="How long before"></div>
@@ -70,6 +96,7 @@ __STYLE__</style>
 <script type="application/json" id="data">__SUMMARY__</script>
 <script>
 __SHARED__
+__SCHEDULE__
 function drawTop() {
   const age = snapshotAge();
   $("banner").hidden = age <= 2;
@@ -104,7 +131,7 @@ function drawForecast() {
     { points: data.issued, color: "var(--s3)", name: "GridCast", band: true },
     { points: data.challenger, color: "var(--ink)", name: "Chronos-3", dash: true },
   ], "Measured carbon intensity, NESO's latest forecast, GridCast's own and Chronos-3's.",
-  best && { ...best, label: "Cleanest 3 hours" });
+  best ? [{ start: time(best.start), end: time(best.end), label: "Cleanest 3 hours" }] : []);
 }
 
 function drawForecastTable() {
@@ -118,6 +145,70 @@ function drawForecastTable() {
   $("chart-table").append(table(["Half-hour from", "Type", "gCO2/kWh", "80% range"],
     [...cells(data.actual, "Measured"), ...cells(data.forecast, "NESO forecast"),
       ...cells(data.issued, "GridCast forecast"), ...cells(data.challenger, "Chronos-3 forecast")], [2, 3]));
+}
+
+function fillReady() {
+  const last = Math.max(0, ...data.issued.map(p => time(p.at))) + HOUR / 2;
+  const hours = [];
+  for (let t = Math.ceil((Date.now() + HOUR) / HOUR) * HOUR; t <= last; t += HOUR) hours.push(t);
+  $("car-ready").replaceChildren(...hours.map(t => el("option", { value: t }, `${day(t)}, ${clock(t)}`)));
+  const morning = hours.find(t => clock(t) === "07:00" && t - Date.now() > 6 * HOUR);
+  if (morning) $("car-ready").value = morning;
+}
+function drawCar() {
+  const points = data.issued.map(p => ({ at: time(p.at), value: p.value }));
+  const energy = Number($("car-energy").value), power = Number($("car-power").value);
+  const ready = Number($("car-ready").value), block = $("car-block").checked;
+  const make = end => (energy > 0 ? plan(points, Date.now(), end, energy, power, block) : null);
+  const result = make(ready);
+  const forecast = marks => lineChart($("car-chart"),
+    [{ points: data.issued.filter(p => time(p.at) + HOUR / 2 > Date.now()), color: "var(--s3)", name: "GridCast", band: true }],
+    "GridCast's forecast, with the charging hours shaded.", marks);
+  $("car-saving").textContent = $("car-hint").textContent = "";
+  if (!result) {
+    $("car-answer").textContent = !(energy > 0) ? "Enter how much energy to add."
+      : "There isn't enough time for that much charging. Try a later time or less energy.";
+    forecast([]);
+    return;
+  }
+  const spell = s => `${clock(s.start)} to ${clock(s.end)}`;
+  const days = new Map();
+  for (const s of result.spells) days.set(day(s.start), [...(days.get(day(s.start)) || []), spell(s)]);
+  $("car-answer").textContent = "Charge " + [...days].map(([name, list]) => `${name}: ${list.join(", ")}`).join("; ");
+  const cut = Math.round(100 * (1 - result.kg / result.now));
+  $("car-saving").textContent = `About ${result.kg.toFixed(1)} kg of CO2`
+    + (cut >= 1 ? `, ${cut}% less than the ${result.now.toFixed(1)} kg from starting now.`
+      : ". Starting now is about as clean.") + " These are forecasts, so the real figures will differ.";
+  const patient = make(Infinity);
+  const more = Math.round(100 * (1 - patient.kg / result.kg));
+  if (more >= 5) {
+    const end = patient.spells.at(-1).end;
+    $("car-hint").textContent = `If you can wait until ${stamp(end)}, it would be about ${more}% less again.`;
+  }
+  forecast(result.spells);
+}
+function drawCarRecord() {
+  const c = data.charging;
+  if (!c) return;
+  const names = { "overnight, 4 hours": "18:00 to 07:00, 4 hours of charging", "overnight, 8 hours": "18:00 to 07:00, 8 hours",
+    "daytime, 4 hours": "08:00 to 18:00, 4 hours", "a day and a half, 4 hours": "18:00 to 06:00 two days later, 4 hours" };
+  const cut = ([middle, low, high]) => `${middle.toFixed(1)}% (${low.toFixed(1)} to ${high.toFixed(1)})`;
+  const main = c.cases[0];
+  $("car-tested").textContent = `Tested on past data from February 2025 to June 2026. Overnight, a plain timer set to the usually `
+    + `cleanest hours already does most of the work, and the forecast ${main.against_timer[1] > 0 ? "adds a little" : "does not clearly add anything"}. `
+    + "It helps far more if you can choose between days. Charging in one go did about as well as stopping and starting. "
+    + "Figures use the average carbon of all electricity, so real savings can differ. Carbon cut by using GridCast, with 95% intervals:";
+  $("car-cases").append(table(["Plugged in", "Compared with charging right away", "Compared with a timer"],
+    c.cases.map(row => [names[row.name] || row.name, cut(row.against_right_away), cut(row.against_timer)]), [1, 2]));
+  const live = c.live;
+  $("car-live-note").textContent = live ? `Live so far: ${plural(live.nights.length, "night")}${live.nights.length < 56 ? ", too few to judge" : ""}. Average `
+    + "gCO2/kWh of the hours each plan would have used, for 4 hours between 18:00 and 07:00:"
+    : "No live night can be scored yet.";
+  if (!live) return;
+  const plans = [["right away", "Right away"], ["timer", "Timer"], ["GridCast", "GridCast"], ["NESO", "NESO's forecast"], ["best possible", "Best possible"]];
+  const line = (label, row) => [label, ...plans.map(([key]) => row[key].toFixed(1))];
+  $("car-live").append(table(["Night of", ...plans.map(p => p[1])],
+    [...live.nights.slice(-7).reverse().map(n => line(day(time(n.night)), n)), line("Average", live.average)], [1, 2, 3, 4, 5]));
 }
 
 let chosen = data.look_back.find(b => b.hours === 24) || data.look_back[0];
@@ -219,13 +310,15 @@ function drawRanges() {
 }
 
 drawTop(); drawForecastTable(); drawScores(); drawDrift(); drawTrial(); drawRanges();
-drawForecast(); drawBack();
+drawForecast(); fillReady(); drawCar(); drawCarRecord(); drawBack();
+$("car").addEventListener("input", drawCar);
+$("car").addEventListener("submit", event => event.preventDefault());
 setInterval(drawTop, 60e3);
 let drawn = innerWidth;
 addEventListener("resize", () => {
   if (innerWidth === drawn) return;
   drawn = innerWidth;
-  drawForecast(); drawBack();
+  drawForecast(); drawCar(); drawBack();
 });
 </script>
 </body>

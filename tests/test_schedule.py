@@ -1,4 +1,8 @@
+import json
+import shutil
+import subprocess
 from datetime import UTC, date, datetime, timedelta
+from importlib.resources import files
 
 import numpy as np
 import polars as pl
@@ -113,8 +117,9 @@ def test_report_and_setup():
     content = schedule.setup(rows, actual)
     assert len(content["profile"]) == 48
     # The night on which the pattern changes has no clean hours, and every other cut is 40%.
-    nights = content["nights"]
-    assert content["against_right_away"][0] == round(40 * (nights - 1) / nights, 1)
+    main = content["cases"][0]
+    assert main["name"] == schedule.MAIN
+    assert main["against_right_away"][0] == round(40 * (main["days"] - 1) / main["days"], 1)
 
 
 def test_locked_period_is_refused():
@@ -123,3 +128,68 @@ def test_locked_period_is_refused():
     with pytest.raises(ValueError, match="reserved"):
         schedule.run(late, actual)
     assert late["origin"].max() >= HOLDOUT
+
+
+def run_page_code(expression, value):
+    code = files("gridcast").joinpath("pages", "schedule.js").read_text(encoding="utf-8")
+    code += f"\nconst input = {json.dumps(value)};\nconsole.log(JSON.stringify({expression}));"
+    done = subprocess.run(["node", "-"], input=code, capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+
+
+@needs_node
+def test_the_page_chooses_the_same_hours():
+    rng = np.random.default_rng(3)
+    cases = [
+        (rng.integers(20, 60, size).astype(float).tolist(), int(rng.integers(1, size + 1)), block)
+        for size in rng.integers(1, 97, 150).tolist()
+        for block in (False, True)
+    ]
+    chosen = run_page_code("input.map(c => choose(...c))", cases)
+    assert chosen == [schedule.choose(*case).tolist() for case in cases]
+
+
+@needs_node
+def test_the_page_plans_only_whole_half_hours_in_time():
+    half = 1_800_000
+    points = [{"at": i * half, "value": v} for i, v in enumerate([90, 50, 10, 80, 20, 5])]
+    # 9 kWh at 7 kW takes three half-hours, the last of them for 2 kWh. The first and last
+    # points are out of reach.
+    result = run_page_code("plan(input, 1, 5 * 1800e3, 9, 7, false)", points)
+    assert result["spells"] == [
+        {"start": half, "end": 3 * half},
+        {"start": 4 * half, "end": 5 * half},
+    ]
+    assert result["kg"] == pytest.approx((3.5 * 50 + 3.5 * 10 + 2 * 20) / 1000)
+    assert result["now"] == pytest.approx((3.5 * 50 + 3.5 * 10 + 2 * 80) / 1000)
+    assert run_page_code("plan(input, 1, 5 * 1800e3, 15, 7, false)", points) is None
+
+
+def test_live_nights_use_a_forecast_made_before_plugging_in():
+    start = datetime(2026, 12, 24, 18, tzinfo=UTC)
+    times = [start + i * HALF for i in range(26)]
+    actual = pl.DataFrame({"valid_at": times, "actual": [100.0] * 8 + [50.0] * 8 + [80.0] * 10})
+
+    def issued(at, cheap):
+        values = [10.0 if t in cheap else 90.0 for t in times]
+        return pl.DataFrame({"issued_at": at, "valid_at": times, "forecast": values})
+
+    before, after = start - timedelta(minutes=59), start + timedelta(minutes=1)
+    forecasts = pl.concat([issued(before, times[8:16]), issued(after, times[16:])])
+    neso = pl.DataFrame(
+        {"series": "carbon_forecast", "known_at": before, "valid_at": times, "value": 70.0}
+    )
+    usual = [1.0 if 8 <= s < 16 else 9.0 for s in range(48)]  # 04:00 to 08:00
+    end = times[-1] + HALF
+    assert schedule.live(forecasts, neso, actual, usual, end - HALF) is None
+    [night] = schedule.live(forecasts, neso, actual, usual, end)["nights"]
+    assert night["issued_at"] == before
+    assert (night["right away"], night["GridCast"], night["NESO"]) == (100, 50, 100)
+    # Six of the timer's half-hours fall before 07:00, so it fills up from the start.
+    assert night["timer"] == (6 * 80 + 2 * 100) / 8
+    stale = schedule.live(issued(start - timedelta(hours=4), []), neso, actual, usual, end)
+    assert stale is None
+    assert "No night" in schedule.live_report(stale)

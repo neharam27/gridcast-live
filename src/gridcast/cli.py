@@ -236,7 +236,7 @@ def main() -> int:
     both = commands.add_parser("combine", help="test combining the hybrid with Chronos-3")
     both.add_argument("--model", default="chronos-3-small")
     both.add_argument("--out", type=Path, default=Path("results/combination.md"))
-    plug = commands.add_parser("schedule", help="test car charging plans (run combine first)")
+    plug = commands.add_parser("schedule", help="test car charging plans (run zeroshot first)")
     plug.add_argument("--out", type=Path, default=Path("results/schedule.md"))
     fixes = commands.add_parser("variants", help="test fixes for the hybrid's very low forecasts")
     fixes.add_argument("--out", type=Path, default=Path("results/variants.md"))
@@ -419,7 +419,7 @@ def main() -> int:
             print(f"::warning::No combination: {error}")
         return 0
     if args.command == "score":
-        from . import drift, scoreboard
+        from . import drift, schedule, scoreboard
 
         rows = scoreboard.load(args.data, now)
         print(scoreboard.report(scoreboard.summary(rows)))
@@ -427,6 +427,7 @@ def main() -> int:
         print(scoreboard.challenge_report(rival))
         print(scoreboard.ranges_report(scoreboard.ranges_trial(rows, args.data)))
         print(drift.live_report(drift.live(rows, drift.load_setup(), now)))
+        print(schedule.live_report(scoreboard.charging(args.data, now)))
         return 0
     if args.command == "report":
         print(report.write(args.data, args.out, now))

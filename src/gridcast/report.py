@@ -82,12 +82,14 @@ def summarise(
     ranges_trial: dict | None = None,
     drift: dict | None = None,
     look_back: list[dict] | None = None,
+    charging: dict | None = None,
 ) -> dict:
     """Everything the pages show.
 
     `started` is the first snapshot ever saved, and `issued` is this project's newest forecast.
     `challenger` is the newest forecast of the pretrained model on trial. `scores`, `challenge`,
-    `ranges_trial` and `look_back` come from `scoreboard`, and `drift` from the module of that name.
+    `ranges_trial`, `look_back` and `charging["live"]` come from `scoreboard`, and `drift` from
+    the module of that name.
     """
 
     def series(name: str) -> pl.DataFrame:
@@ -143,6 +145,7 @@ def summarise(
         "ranges_trial": ranges_trial,
         "drift": drift,
         "look_back": look_back or [],
+        "charging": charging,
         "cleanest": None if issued is None else cleanest(issued, now),
         "challenger_at": None if challenger is None else challenger["issued_at"][0],
         "challenger": []
@@ -171,6 +174,7 @@ def render(summary: dict, page: str = "dashboard") -> str:
     text = json.dumps(summary, default=lambda moment: moment.isoformat(), allow_nan=False)
     html = read(f"{page}.html").replace("__STYLE__", read("style.css"))
     html = html.replace("__SHARED__", read("shared.js"))
+    html = html.replace("__SCHEDULE__", read("schedule.js"))
     # "<" is escaped so that no value can close the script tag.
     return html.replace("__SUMMARY__", text.replace("<", "\\u003c"))
 
@@ -181,15 +185,19 @@ def write(root: Path, out: Path, now: datetime) -> Path:
     path = out / "index.html"
     forecasts = store.forecast_files(root)
     newest = pl.read_parquet(forecasts[-1]) if forecasts else None
-    scores = challenge = ranges_trial = leaning = look_back = None
+    scores = challenge = ranges_trial = leaning = look_back = charging = None
     if forecasts:
-        from . import drift, scoreboard  # need the "model" extra, unlike the rest
+        from . import drift, schedule, scoreboard  # need the "model" extra, unlike the rest
 
         rows = scoreboard.load(root, now)
         scores = scoreboard.summary(rows)
         challenge = scoreboard.challenge(rows, root, TRIAL)
         ranges_trial = scoreboard.ranges_trial(rows, root)
         look_back = scoreboard.look_back(rows, now)
+        charging = {
+            "cases": schedule.load_setup()["cases"],
+            "live": scoreboard.charging(root, now),
+        }
         leaning = drift.live(rows, drift.load_setup(), now)
         if leaning and leaning["alarm"]:
             print(f"::warning::{drift.live_report(leaning)}")
@@ -210,6 +218,7 @@ def write(root: Path, out: Path, now: datetime) -> Path:
         ranges_trial,
         leaning,
         look_back,
+        charging,
     )
     path.write_text(render(summary), encoding="utf-8")
     (out / "status.html").write_text(render(summary, "status"), encoding="utf-8")

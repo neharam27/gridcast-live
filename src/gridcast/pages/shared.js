@@ -51,9 +51,9 @@ function showTip(x, y, title, lines) {
 }
 const hideTip = () => { tip.hidden = true; };
 
-// Lines over time, with a shaded range, a highlighted period, a crosshair and arrow keys.
+// Lines over time, with a shaded range, highlighted periods, a crosshair and arrow keys.
 // Each series is { points: [{ at, value, low?, high? }], color, name, dash?, band? }.
-function lineChart(box, series, label, mark) {
+function lineChart(box, series, label, marks = []) {
   series = series.map(s => ({ ...s, points: s.points.map(p => ({ ...p, at: time(p.at) })) }));
   const known = series.flatMap(s => s.points).filter(p => p.value !== null && p.value !== undefined);
   if (!known.length) { box.replaceChildren(el("p", {}, "Nothing to show yet.")); return; }
@@ -68,10 +68,11 @@ function lineChart(box, series, label, mark) {
   const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", tabindex: "0",
     "aria-label": `${label} Use the arrow keys to read values.` });
 
-  if (mark) {
-    const from = Math.max(x(time(mark.start)), left), to = Math.min(x(time(mark.end)), width - right);
+  for (const mark of marks) {
+    const from = Math.max(x(mark.start), left), to = Math.min(x(mark.end), width - right);
     root.append(svg("rect", { x: from, y: top, width: Math.max(to - from, 1), height: height - top - bottom,
       fill: "var(--ink)", "fill-opacity": 0.08 }));
+    if (!mark.label) continue;
     const middle = Math.min(Math.max((from + to) / 2, left + 60), width - 60);
     root.append(svg("text", { x: middle, y: top - 6, "text-anchor": "middle" }, mark.label));
   }

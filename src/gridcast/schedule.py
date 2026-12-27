@@ -41,6 +41,7 @@ from .combine import KNOWN_AFTER
 UK = ZoneInfo("Europe/London")
 UTC = ZoneInfo("UTC")
 HALF = timedelta(minutes=30)
+OLDEST = timedelta(hours=3)  # a live plan needs a forecast this fresh
 POWER = 7  # kW, a usual home charger
 SETUP = Path("models/schedule.json")
 # Plugged in, ready by (hours and minutes later on the clock), hours of charging.
@@ -160,13 +161,65 @@ def setup(rows: pl.DataFrame, readings: pl.DataFrame) -> dict:
     """What the live page needs: the timer, and the verdict of the main case."""
     past = readings.filter(pl.col("valid_at") < HOLDOUT, pl.col("target").is_not_null())
     usual = profile(dict(past.unique("valid_at").select("valid_at", "target").iter_rows()))
-    main = rows.filter(pl.col("case") == MAIN)
+    cases = []
+    for name in CASES:
+        part = rows.filter(pl.col("case") == name)
+        cases.append(
+            {
+                "name": name,
+                "days": part.height,
+                "against_right_away": [round(v, 1) for v in gain(part, "GridCast", "right away")],
+                "against_timer": [round(v, 1) for v in gain(part, "GridCast", "timer")],
+            }
+        )
+    return {"profile": usual.round(2).tolist(), "cases": cases}
+
+
+def live(
+    forecasts: pl.DataFrame, neso: pl.DataFrame, actual: pl.DataFrame, usual: list, now: datetime
+) -> dict | None:
+    """The main case, night by night, using forecasts issued before the car was plugged in.
+
+    NESO's forecast is the one saved in the same snapshot. The timer is the one learned before the
+    locked period, and does not change. `actual` has one frozen reading per half-hour.
+    """
+    issued = forecasts["issued_at"].unique().sort().to_list()
+    if not issued:
+        return None
+    theirs = neso.filter(pl.col("series") == "carbon_forecast")
+    measured = dict(actual.select("valid_at", "actual").iter_rows())
+    nights = []
+    day = issued[0].astimezone(UK).date()
+    while (times := window(day, CASES[MAIN]))[-1] + HALF <= now:
+        made = [t for t in issued if times[0] - OLDEST <= t <= times[0]]
+        if made:
+            ours = forecasts.filter(pl.col("issued_at") == made[-1])
+            other = theirs.filter(pl.col("known_at") == made[-1])
+            plans = {
+                "GridCast": dict(ours.select("valid_at", "forecast").iter_rows()),
+                "NESO": dict(other.select("valid_at", "value").iter_rows()),
+            }
+            result = carbon(times, 2 * CASES[MAIN][3], measured, np.array(usual), plans)
+            if result:
+                nights.append({"night": times[0], "issued_at": made[-1], **result})
+        day += timedelta(days=1)
+    if not nights:
+        return None
+    names = [name for name in nights[0] if name not in ("night", "issued_at")]
     return {
-        "profile": usual.round(2).tolist(),
-        "nights": main.height,
-        "against_right_away": [round(v, 1) for v in gain(main, "GridCast", "right away")],
-        "against_timer": [round(v, 1) for v in gain(main, "GridCast", "timer")],
+        "nights": nights,
+        "average": {name: float(np.mean([night[name] for night in nights])) for name in names},
     }
+
+
+def live_report(result: dict | None) -> str:
+    if result is None:
+        return "No night of charging can be scored yet."
+    shown = ", ".join(
+        f"{name} {result['average'][name]:.1f}"
+        for name in ("right away", "timer", "GridCast", "NESO", "best possible")
+    )
+    return f"Car charging over {len(result['nights'])} live nights, gCO2/kWh: {shown}."
 
 
 def save_setup(content: dict, path: Path = SETUP) -> None:

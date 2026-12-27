@@ -73,5 +73,13 @@ section > h2 + p { margin-top: 4px; }
 .choices button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .choices button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--s1);
   outline-offset: 2px; }
+.fields { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-top: 14px; align-items: flex-end; }
+.fields label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.fields label.check { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.fields input:not([type="checkbox"]), .fields select { font: inherit; font-size: 15px; height: 36px;
+  padding: 0 8px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis);
+  border-radius: 8px; }
+.fields input[type="number"] { width: 100px; }
+.answer { font-size: 20px; font-weight: 600; margin-top: 18px; }
 h3 { font-size: 15px; margin: 22px 0 0; }
 footer { margin-top: 24px; font-size: 13px; }
