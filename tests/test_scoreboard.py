@@ -11,7 +11,7 @@ from gridcast import cli, store
 from gridcast.live import FORECAST
 from gridcast.report import write
 from gridcast.schema import SCHEMA, frame
-from gridcast.scoreboard import WEEKS_NEEDED, load, outcomes, pairs, report, summary
+from gridcast.scoreboard import WEEKS_NEEDED, load, look_back, outcomes, pairs, report, summary
 
 ISSUED = datetime(2026, 7, 10, 12, 0, 40, tzinfo=UTC)
 FIRST = ISSUED.replace(minute=30, second=0)
@@ -147,5 +147,33 @@ def test_score_command_reads_saved_files(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr("sys.argv", ["gridcast", "--data", str(tmp_path), "score"])
     assert cli.main() == 0
     page = write(tmp_path, tmp_path / "site", LATE).read_text(encoding="utf-8")
+    assert (tmp_path / "site" / "status.html").exists()
     assert embedded(page)["scores"]["all"]["ours"] == 15
     assert "| All | 15.0 | 15.0 | 0% | 100% | 1 |" in capsys.readouterr().out
+
+
+def test_look_back_uses_the_last_forecast_made_early_enough():
+    times = [ISSUED + i * HOUR for i in range(5)]
+    forecasts = pl.concat([issued(at, value=100 + i) for i, at in enumerate(times)])
+    valid = [FIRST + i * HALF for i in range(96)]
+    data = [theirs(90, v, at) for at in times for v in valid] + [actual(110, v) for v in valid]
+    result = {b["hours"]: b for b in look_back(pairs(forecasts, frame(data), LATE), FIRST)}
+    points = {p["at"]: p for p in result[24]["points"]}
+    # Issued 40 seconds past the hour, so the forecast from 24 hours before just misses.
+    assert points[ISSUED.replace(second=0) + 26 * HOUR]["ours"] == 101
+    assert points[ISSUED.replace(second=0) + 26 * HOUR + HALF]["ours"] == 102
+    assert min(points) == FIRST + 24 * HOUR
+    # The last forecast covers six more hours: later ones would be from over three hours before.
+    assert max(points) == ISSUED.replace(second=0) + 31 * HOUR
+    assert result[24]["neso"] == 20
+    assert set(result) == {6, 24, 42}
+
+
+def test_look_back_leaves_gaps_and_old_half_hours_out():
+    valid = [FIRST + i * HALF for i in (48, 49, 52)]
+    data = frame([*(theirs(90, v) for v in valid), *(actual(110, v) for v in valid)])
+    rows = pairs(issued(), data, LATE)
+    [result] = look_back(rows, FIRST)
+    assert [p["actual"] for p in result["points"]] == [110, 110, None, None, 110]
+    assert result["count"] == 3
+    assert look_back(rows, FIRST + timedelta(days=9)) == []

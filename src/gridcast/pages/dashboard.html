@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GridCast Live: Great Britain carbon forecast</title>
+<link rel="icon" href="data:,">
+<style>
+__STYLE__</style>
+</head>
+<body data-zone="Europe/London">
+<main>
+  <h1>GridCast Live</h1>
+  <p class="muted">How clean will Great Britain's electricity be over the next 48 hours? Forecast every hour,
+    before the outcome is known, and scored in public. All times are UK time.</p>
+  <nav><a href="status.html">Data status</a>
+    <a href="https://github.com/neharam27/gridcast-live">About the project</a></nav>
+  <section class="card banner" id="banner" aria-live="polite" hidden></section>
+  <section class="tiles" id="tiles"></section>
+  <section class="card">
+    <h2>The next 48 hours</h2>
+    <p class="muted" id="chart-note"></p>
+    <div class="legend">
+      <span><span class="key" style="border-color:var(--s1)"></span>Measured</span>
+      <span><span class="key" style="border-color:var(--s2)"></span>NESO forecast</span>
+      <span><span class="key" style="border-color:var(--s3)"></span>GridCast forecast, with its 80% range shaded</span>
+      <span><span class="key" style="border-color:var(--ink);border-top-style:dashed"></span>Chronos-3 forecast, on trial</span>
+    </div>
+    <div id="chart"></div>
+    <details><summary>Show as a table</summary><div class="scroll" id="chart-table"></div></details>
+  </section>
+  <section class="card">
+    <h2>Looking back: what was forecast, and what happened</h2>
+    <p class="muted">Choose how long before each half-hour the forecast was made.</p>
+    <div class="choices" id="back-choices" role="group" aria-label="How long before"></div>
+    <div class="legend">
+      <span><span class="key" style="border-color:var(--s1)"></span>Measured</span>
+      <span><span class="key" style="border-color:var(--s2)"></span>NESO forecast</span>
+      <span><span class="key" style="border-color:var(--s3)"></span>GridCast forecast, with its 80% range shaded</span>
+    </div>
+    <div id="back"></div>
+    <p class="muted" id="back-note"></p>
+    <details><summary>Show as a table</summary><div class="scroll" id="back-table"></div></details>
+  </section>
+  <section class="card">
+    <h2>Scores so far</h2>
+    <p class="muted" id="scores-note"></p>
+    <div class="scroll" id="scores"></div>
+    <p class="muted" id="scores-verdict"></p>
+  </section>
+  <section class="card">
+    <h2>Are GridCast's forecasts drifting?</h2>
+    <p id="drift-status"></p>
+    <p class="muted" id="drift-note"></p>
+    <div class="scroll" id="drift"></div>
+  </section>
+  <section class="card">
+    <h2>On trial: Chronos-3 and a combination</h2>
+    <p class="muted" id="trial-note"></p>
+    <div class="scroll" id="trial"></div>
+    <p class="muted" id="trial-held"></p>
+  </section>
+  <section class="card">
+    <h2>On trial: ranges that adjust themselves</h2>
+    <p class="muted" id="ranges-note"></p>
+    <div class="scroll" id="ranges"></div>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<script type="application/json" id="data">__SUMMARY__</script>
+<script>
+__SHARED__
+function drawTop() {
+  const age = snapshotAge();
+  $("banner").hidden = age <= 2;
+  $("banner").replaceChildren(icon("warning"), el("div", {},
+    el("h2", {}, Number.isFinite(age) ? `This forecast is ${duration(age)} old` : "There is no recent forecast"),
+    el("p", { class: "muted" }, "A new one is meant to arrive every hour. ",
+      el("a", { href: "status.html" }, "See the data status"))));
+
+  const slot = Math.floor(Date.now() / (HOUR / 2)) * HOUR / 2;
+  const current = data.issued.find(p => time(p.at) === slot);
+  const measured = data.actual.filter(p => p.value !== null).at(-1);
+  const latest = measured ? `last measured: ${measured.value} at ${clock(time(measured.at))}` : "no recent reading";
+  const window = (label, w) => {
+    const change = Math.round(100 * (w.value / data.cleanest.average - 1));
+    const against = change ? `${Math.abs(change)}% ${change < 0 ? "below" : "above"} the 24-hour average`
+      : "about the same as the 24-hour average";
+    return tile(label, `${clock(time(w.start))} to ${clock(time(w.end))}`,
+      `${day(time(w.start))}. About ${Math.round(w.value)} gCO2/kWh, ${against}`);
+  };
+  $("tiles").replaceChildren(
+    tile("Right now", current ? `${Math.round(current.value)} gCO2/kWh` : "Not known",
+      current ? `forecast; ${latest}` : latest),
+    ...(data.cleanest ? [window("Cleanest 3 hours in the next 24", data.cleanest.lowest),
+      window("Most polluting 3 hours", data.cleanest.highest)] : []));
+}
+
+function drawForecast() {
+  const best = data.cleanest && data.cleanest.lowest;
+  lineChart($("chart"), [
+    { points: data.actual, color: "var(--s1)", name: "measured" },
+    { points: data.forecast, color: "var(--s2)", name: "NESO" },
+    { points: data.issued, color: "var(--s3)", name: "GridCast", band: true },
+    { points: data.challenger, color: "var(--ink)", name: "Chronos-3", dash: true },
+  ], "Measured carbon intensity, NESO's latest forecast, GridCast's own and Chronos-3's.",
+  best && { ...best, label: "Cleanest 3 hours" });
+}
+
+function drawForecastTable() {
+  $("chart-note").textContent = "Grams of CO2 for each unit of electricity (kWh), so lower is cleaner. "
+    + "The last 24 hours of measurements come first."
+    + (data.issued_at ? ` GridCast's forecast was made at ${stamp(time(data.issued_at))}, before any of these outcomes. The cleanest hours are its best estimate, not a promise.` : "")
+    + " Breaks are missing readings.";
+  const cells = (rows, label) => rows.map(r =>
+    [stamp(time(r.at)), label, r.value === null ? "Missing" : String(r.value),
+      r.low === undefined ? "" : `${r.low} to ${r.high}`]);
+  $("chart-table").append(table(["Half-hour from", "Type", "gCO2/kWh", "80% range"],
+    [...cells(data.actual, "Measured"), ...cells(data.forecast, "NESO forecast"),
+      ...cells(data.issued, "GridCast forecast"), ...cells(data.challenger, "Chronos-3 forecast")], [2, 3]));
+}
+
+let chosen = data.look_back.find(b => b.hours === 24) || data.look_back[0];
+const before = { 6: "6 hours before", 24: "A day before", 42: "42 hours before" };
+function drawBack() {
+  if (!chosen) { $("back").textContent = "No forecast can be compared yet."; return; }
+  $("back-choices").replaceChildren(...data.look_back.map(b => {
+    const button = el("button", { type: "button", "aria-pressed": String(b === chosen) }, before[b.hours]);
+    button.addEventListener("click", () => {
+      chosen = b;
+      drawBack();
+      $("back-choices").children[data.look_back.indexOf(b)].focus();
+    });
+    return button;
+  }));
+  const line = key => chosen.points.map(p => ({ at: p.at, value: p[key], low: p.low, high: p.high }));
+  lineChart($("back"), [
+    { points: line("actual"), color: "var(--s1)", name: "measured" },
+    { points: line("neso"), color: "var(--s2)", name: "NESO" },
+    { points: line("ours"), color: "var(--s3)", name: "GridCast", band: true },
+  ], "Measured carbon intensity beside what NESO and GridCast had forecast.");
+  $("back-note").textContent = `Over these ${plural(chosen.count, "half-hour")}, GridCast was off by `
+    + `${chosen.ours.toFixed(1)} on average and NESO by ${chosen.neso.toFixed(1)}. GridCast's 80% range held `
+    + `${percent(chosen.held)} of the time. Up to 7 days are shown, and each forecast is as it was made, `
+    + "including those from earlier models.";
+  const number = v => (v === null ? "Missing" : String(v));
+  $("back-table").replaceChildren(table(["Half-hour from", "Measured", "GridCast", "NESO", "80% range"],
+    chosen.points.map(p => [stamp(time(p.at)), number(p.actual), number(p.ours), number(p.neso),
+      p.low === null ? "" : `${p.low} to ${p.high}`]), [1, 2, 3, 4]));
+}
+
+function drawScores() {
+  const s = data.scores;
+  if (!s) { $("scores-note").textContent = "No forecast can be scored yet."; return; }
+  $("scores-note").textContent = `Average distance from the measured value, in gCO2/kWh; lower is better. `
+    + `${plural(s.forecasts, "forecast")} issued since ${stamp(time(s.first))}, covering `
+    + `${plural(s.half_hours, "half-hour")} up to ${stamp(time(s.last))}. ${Math.round(100 * s.final)}% of `
+    + "readings are final.";
+  const line = (label, b) => [label, b.ours.toFixed(1), b.neso.toFixed(1), percent(b.held_80),
+    percent(b.held_95), b.count.toLocaleString("en-GB")];
+  $("scores").append(table(["Hours ahead", "GridCast", "NESO", "80% range held", "95% range held", "Comparisons"],
+    [...s.leads.map(b => line(`${b.hours_ahead} to ${b.hours_ahead + 6}`, b)), line("All", s.all)],
+    [1, 2, 3, 4, 5]));
+  const rules = el("a", { href: "https://github.com/neharam27/gridcast-live#how-live-forecasts-are-scored" },
+    "How scoring works");
+  $("scores-verdict").append(s.gain
+    ? `GridCast's error is ${Math.abs(s.gain[0]).toFixed(1)}% ${s.gain[0] >= 0 ? "lower" : "higher"} than NESO's. `
+      + `The cut in error is between ${s.gain[1].toFixed(1)}% and ${s.gain[2].toFixed(1)}%, with 95% confidence. `
+    : `Too early to name a winner: that needs ${s.weeks_needed} weeks of forecasts. `, rules);
+}
+
+function drawDrift() {
+  const d = data.drift;
+  $("drift-note").textContent = "This looks for errors that lean the same way day after day. It does not change "
+    + "any forecast. On average it takes about three weeks to notice a lean of 10 gCO2/kWh, and gives one false alarm a year.";
+  if (!d) { $("drift-status").textContent = "It cannot be checked yet."; return; }
+  if (d.alarm === null) {
+    $("drift-status").textContent = `The check of ${d.model} starts around ${stamp(time(d.ready))}, once a full day `
+      + "has been forecast from every distance, up to 48 hours ahead.";
+    return;
+  }
+  const words = { 0: "No drift found", 1: "Forecasts are running too high", "-1": "Forecasts are running too low" };
+  $("drift-status").append(icon(d.alarm ? "warning" : "good", true),
+    `${words[d.alarm]}, after ${plural(d.days.length, "full day")} of ${d.model}.`);
+  $("drift").append(table(["Day", "Average error, gCO2/kWh", "Alarm"], d.days.slice(-14).reverse().map(row =>
+    [day(time(row.day)), `${row.error < 0 ? "−" : "+"}${Math.abs(row.error).toFixed(1)}`,
+      { 0: "None", 1: "Too high", "-1": "Too low" }[row.alarm]]), [1]));
+}
+
+function drawTrial() {
+  const c = data.challenge;
+  $("trial-note").textContent = "Chronos-3 is Amazon's general forecasting model, never trained on this problem. "
+    + "The combination is a weighted average of it and GridCast. Both use the same snapshots as GridCast. "
+    + (c ? `Average errors in gCO2/kWh on the same half-hours for all, from ${plural(c.forecasts, "forecast")} `
+      + `since ${stamp(time(c.first))}. Too early to name a winner.` : "They cannot be scored yet.");
+  if (!c) return;
+  const line = (label, b) => [label, ...c.models.map(name => b[name].toFixed(1)), b.count.toLocaleString("en-GB")];
+  const headings = ["Hours ahead", ...c.models, "Comparisons"];
+  $("trial").append(table(headings,
+    [...c.leads.map(b => line(`${b.hours_ahead} to ${b.hours_ahead + 6}`, b)), line("All", c.all)],
+    headings.map((_, i) => i).slice(1)));
+  $("trial-held").textContent = "80% ranges held: "
+    + Object.entries(c.held_80).map(([name, share]) => `${name} ${Math.round(100 * share)}%`).join(", ") + ".";
+}
+
+function drawRanges() {
+  const r = data.ranges_trial;
+  $("ranges-note").textContent = "The usual ranges keep the same width. These widen after outcomes fall outside "
+    + "them too often, and narrow again when that stops. "
+    + (r ? `Both are compared on the same half-hours, from ${plural(r.forecasts, "forecast")} since `
+      + `${stamp(time(r.first))}. A range should hold as often as it says while staying narrow. The score combines `
+      + "the two, and lower is better. Too early to name a winner." : "They cannot be scored yet.");
+  if (!r) return;
+  const names = { usual: "Usual", adjusted: "Self-adjusting" };
+  $("ranges").append(table(["Range", "Method", "Held", "Average width", "Score"],
+    Object.entries(r.levels).flatMap(([level, methods]) => Object.entries(methods).map(([name, m]) =>
+      [`${level}%`, names[name], `${Math.round(100 * m.held)}%`, m.width.toFixed(1), m.score.toFixed(1)])),
+    [2, 3, 4]));
+}
+
+drawTop(); drawForecastTable(); drawScores(); drawDrift(); drawTrial(); drawRanges();
+drawForecast(); drawBack();
+setInterval(drawTop, 60e3);
+let drawn = innerWidth;
+addEventListener("resize", () => {
+  if (innerWidth === drawn) return;
+  drawn = innerWidth;
+  drawForecast(); drawBack();
+});
+</script>
+</body>
+</html>

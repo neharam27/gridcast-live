@@ -18,6 +18,8 @@ FINAL_AFTER = timedelta(hours=48)  # NESO revises its readings for a day or two
 WEEKS_NEEDED = 8  # before that, the page does not name a winner
 LEVELS = (80, 95)
 KEYS = ["issued_at", "valid_at"]
+LOOK_BACK = (6, 24, 42)  # hours between a forecast and the half-hour it is shown for
+LOOK_BACK_DAYS = 7
 
 
 def outcomes(actual: pl.DataFrame) -> pl.DataFrame:
@@ -97,6 +99,47 @@ def summary(rows: pl.DataFrame) -> dict | None:
     if span >= timedelta(weeks=WEEKS_NEEDED):
         result["gain"] = weekly_gain(rows, ours.abs(), theirs.abs())
     return result
+
+
+def look_back(rows: pl.DataFrame, now: datetime) -> list[dict]:
+    """What was forecast about 6, 24 and 42 hours before each recent half-hour, and what happened.
+
+    Each half-hour uses the last scored forecast issued at least that long before it, or is left as
+    a gap if there is none from the three hours before that.
+    """
+    results = []
+    ahead = pl.col("valid_at") - pl.col("issued_at")
+    recent = rows.filter(pl.col("valid_at") >= now - timedelta(days=LOOK_BACK_DAYS))
+    for hours in LOOK_BACK:
+        shown = (
+            recent.filter(ahead >= timedelta(hours=hours), ahead < timedelta(hours=hours + 3))
+            .sort("issued_at")
+            .group_by("valid_at")
+            .last()
+            .sort("valid_at")
+        )
+        if shown.is_empty():
+            continue
+        ours, theirs = ((pl.col(c) - pl.col("actual")).abs().mean() for c in ("forecast", "neso"))
+        columns = {
+            "at": "valid_at",
+            "actual": "actual",
+            "ours": pl.col("forecast").round(1),
+            "low": pl.col("low_80").round(1),
+            "high": pl.col("high_80").round(1),
+            "neso": "neso",
+        }
+        points = shown.select(**columns).upsample("at", every="30m")
+        held = pl.col("actual").is_between("low_80", "high_80").mean()
+        results.append(
+            {
+                "hours": hours,
+                "points": points.to_dicts(),
+                "count": shown.height,
+                **shown.select(ours=ours, neso=theirs, held=held).row(0, named=True),
+            }
+        )
+    return results
 
 
 def challenge(rows: pl.DataFrame, root: Path, names: dict[str, str]) -> dict | None:

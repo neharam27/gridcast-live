@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GridCast Live: data status</title>
+<link rel="icon" href="data:,">
+<style>
+__STYLE__</style>
+</head>
+<body data-zone="UTC">
+<main>
+  <h1>GridCast Live: data status</h1>
+  <p class="muted">Is the data behind the forecasts arriving, complete and believable? All times are UTC.</p>
+  <nav><a href="./">Forecast and scores</a>
+    <a href="https://github.com/neharam27/gridcast-live">About the project</a></nav>
+  <section class="card banner" id="banner" aria-live="polite"></section>
+  <section class="tiles" id="tiles"></section>
+  <section class="card">
+    <h2>Hours with a saved snapshot</h2>
+    <p class="muted">NESO's live forecast cannot be downloaded later, so a missed hour stays
+      missed.</p>
+    <div class="legend">
+      <span><span class="swatch saved"></span>Saved</span>
+      <span><span class="swatch missed"></span>Missed</span>
+    </div>
+    <div id="hours"></div>
+  </section>
+  <section class="card">
+    <h2>Feeds at the last check</h2>
+    <p class="muted" id="feeds-note"></p>
+    <div class="scroll" id="feeds"></div>
+  </section>
+  <section class="card">
+    <h2>Problems at the last check</h2>
+    <ul id="issues"></ul>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<script type="application/json" id="data">__SUMMARY__</script>
+<script>
+__SHARED__
+function drawAge() {
+  const last = data.last_snapshot && time(data.last_snapshot);
+  const age = snapshotAge();
+  const fatal = data.issues.some(issue => issue.fatal);
+  let kind = "good", title = "Data is arriving normally", text = "The last check found no problems.";
+  if (!last) {
+    [kind, title, text] = ["critical", "No snapshot in the last 7 days", "Collection has stopped."];
+  } else if (age > 24) {
+    [kind, title, text] = ["critical", `No snapshot for ${duration(age)}`,
+      "Collection has probably stopped."];
+  } else if (fatal) {
+    [kind, title, text] = ["critical", "The last run did not save NESO's forecast",
+      "Details are listed under Problems."];
+  } else if (age > 2) {
+    [kind, title, text] = ["warning", `Collection is behind: last snapshot ${duration(age)} ago`,
+      "Snapshots are meant to be hourly. GitHub's timer sometimes delays or skips them."];
+  } else if (data.issues.length) {
+    [kind, title, text] = ["warning", `Data is arriving, with ${plural(data.issues.length, "problem")}`,
+      "Details are listed under Problems."];
+  }
+  $("banner").replaceChildren(icon(kind), el("div", {}, el("h2", {}, title),
+    el("p", { class: "muted" }, text)));
+
+  const saved = data.hours.filter(h => h.saved).length;
+  const longest = data.gaps.reduce((a, b) => (b.hours > a.hours ? b : a), { hours: 0 });
+  const since = data.hours.length ? `since ${stamp(time(data.hours[0].hour))}` : "";
+  $("tiles").replaceChildren(
+    tile("Last snapshot", last ? `${duration(age)} ago` : "None", last ? stamp(last) : ""),
+    tile("Forecasts issued", String(data.issued_count),
+      data.issued_at ? `latest ${stamp(time(data.issued_at))}` : "none yet"),
+    tile("Hours saved", `${saved} of ${data.hours.length}`, since),
+    tile("Longest gap", longest.hours ? duration(longest.hours) : "None",
+      longest.start ? `from ${stamp(time(longest.start))}` : ""),
+    tile("Problems", String(data.issues.length), `at ${stamp(time(data.generated))}`));
+}
+
+function drawTables() {
+  $("feeds-note").textContent = `Ages are as they were at ${stamp(time(data.generated))}.`;
+  $("feeds").append(table(["Feed", "Status", "Newest", "Age", "Limit"], data.feeds.map(feed => [
+    feed.name,
+    el("span", {}, icon(feed.ok ? "good" : "warning", true), feed.ok ? "Fresh" : feed.newest ? "Late" : "No data"),
+    feed.newest ? stamp(time(feed.newest)) : "-",
+    feed.age === null ? "-" : duration(feed.age),
+    `${feed.limit} h`]), [3, 4]));
+
+  $("issues").append(...(data.issues.length
+    ? data.issues.map(i => el("li", {}, icon(i.fatal ? "critical" : "warning", true), i.message))
+    : [el("li", {}, icon("good", true), "None found")]));
+}
+
+function drawHours() {
+  const days = new Map();
+  for (const h of data.hours) {
+    const at = time(h.hour), key = day(at);
+    if (!days.has(key)) days.set(key, new Map());
+    days.get(key).set(new Date(at).getUTCHours(), { at, saved: h.saved });
+  }
+  const head = el("div", { class: "row", "aria-hidden": "true" }, el("span"));
+  for (let h = 0; h < 24; h++) head.append(el("span", {}, h % 6 ? "" : String(h).padStart(2, "0")));
+  $("hours").append(head);
+  for (const [name, hours] of [...days].reverse()) {
+    const saved = [...hours.values()].filter(h => h.saved).length;
+    const row = el("div", { class: "row", role: "img",
+      "aria-label": `${name}: ${saved} of ${hours.size} hours saved` }, el("span", {}, name));
+    for (let h = 0; h < 24; h++) {
+      const hour = hours.get(h);
+      const cell = el("span", { class: `cell ${hour ? (hour.saved ? "saved" : "missed") : ""}` });
+      if (hour) {
+        cell.addEventListener("pointermove", event => showTip(event.clientX, event.clientY,
+          `${name}, ${clock(hour.at)} to ${clock(hour.at + HOUR)}`, [[null, hour.saved ? "Saved" : "Missed", ""]]));
+        cell.addEventListener("pointerleave", hideTip);
+      }
+      row.append(cell);
+    }
+    row.append(el("span", { class: "total" }, `${saved} of ${hours.size}`));
+    $("hours").append(row);
+  }
+}
+
+drawAge(); drawTables(); drawHours();
+setInterval(drawAge, 60e3);
+</script>
+</body>
+</html>

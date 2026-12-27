@@ -7,7 +7,7 @@ import pytest
 from test_quality import HALF, NOW, row, snapshot
 
 from gridcast import cli, store
-from gridcast.report import coverage, render, summarise
+from gridcast.report import cleanest, coverage, render, summarise
 from gridcast.schema import SCHEMA
 
 HOUR = timedelta(hours=1)
@@ -66,8 +66,11 @@ def test_only_the_newest_forecast_is_drawn():
     assert max(gap["hours"] for gap in summary["gaps"]) == 5
 
 
-def test_page_still_renders_with_no_data():
-    page = embedded(render(summarise(pl.DataFrame(schema=SCHEMA), NOW)))
+@pytest.mark.parametrize("name", ["dashboard", "status"])
+def test_page_still_renders_with_no_data(name):
+    html = render(summarise(pl.DataFrame(schema=SCHEMA), NOW), name)
+    assert "__" not in html
+    page = embedded(html)
     assert page["last_snapshot"] is None
     assert page["issues"][0]["fatal"]
 
@@ -91,6 +94,30 @@ def test_report_command_writes_the_page(tmp_path, monkeypatch, days_ago):
     argv = ["gridcast", "--data", str(tmp_path), "report", "--out", str(out)]
     monkeypatch.setattr("sys.argv", argv)
     assert cli.main() == 0
-    page = embedded((out / "index.html").read_text(encoding="utf-8"))
+    page = embedded((out / "status.html").read_text(encoding="utf-8"))
     assert page["started"] == first.isoformat()
     assert page["hours"][-1]["saved"]
+
+
+def forecast(values, start=NOW):
+    times = [start + i * HALF for i in range(len(values))]
+    return pl.DataFrame({"valid_at": times, "forecast": [float(v) for v in values]})
+
+
+def test_cleanest_hours_are_a_full_window_in_the_next_day():
+    values = [100] * 96
+    values[10:16] = [40] * 6
+    values[30:36] = [200] * 6
+    values[60:66] = [0] * 6  # cleaner still, but more than a day away
+    result = cleanest(forecast(values), NOW)
+    low, high = result["lowest"], result["highest"]
+    assert (low["start"], low["end"], low["value"]) == (NOW + 5 * HOUR, NOW + 8 * HOUR, 40)
+    assert (high["start"], high["value"]) == (NOW + 15 * HOUR, 200)
+    assert result["average"] == (36 * 100 + 6 * 40 + 6 * 200) / 48
+
+
+def test_cleanest_hours_never_start_in_the_past_or_span_a_gap():
+    values = [10] * 6 + [50] * 12
+    assert cleanest(forecast(values), NOW + 3 * HOUR)["lowest"]["value"] == 50
+    broken = forecast([10] * 8).filter(pl.col("valid_at") != NOW + 4 * HALF)
+    assert cleanest(broken, NOW) is None

@@ -6,7 +6,7 @@ the outcome is known and scored in public against the grid operator's own foreca
 > **Status:** forecasts are issued every hour, before the outcome is known, and saved publicly. They are
 > scored against NESO as readings arrive, though it is too early to name a winner. Backtest results are below.
 >
-> **[See the latest forecast and data status](https://neharam27.github.io/gridcast-live/)**
+> **[See the live dashboard](https://neharam27.github.io/gridcast-live/)**
 
 ## Question
 
@@ -390,12 +390,20 @@ warnings on the workflow run. The run fails only if a source could not be saved,
 forecast is missing, since that cannot be downloaded later. NESO sometimes publishes a shorter forecast
 than usual, as on 24 December 2026; that is a warning.
 
-## Status page
+## Dashboard and status page
 
-`gridcast report --out site` writes one self-contained page showing how old the last snapshot is, which
-hours were missed, how fresh each feed was and any problems found. The hourly workflow rebuilds it and
-[publishes it](https://neharam27.github.io/gridcast-live/) with GitHub Pages. The snapshot's age is worked out in the reader's browser, so
-a stopped collector shows up instead of leaving an old page that looks healthy.
+`gridcast report --out site` writes two self-contained pages, which the hourly workflow rebuilds and publishes with
+GitHub Pages:
+
+- **[Dashboard](https://neharam27.github.io/gridcast-live/):** the next 48 hours with the cleanest three hours of
+  the next 24, what was forecast 6, 24 or 42 hours before each recent half-hour beside what happened, live
+  scores, the drift alarm and the trials. Times are UK time.
+- **[Data status](https://neharam27.github.io/gridcast-live/status.html):** how old the last snapshot is, which hours
+  were missed, how fresh each feed was and any problems found. Times are UTC.
+
+The snapshot's age is worked out in the reader's browser, so a stopped collector shows up instead of leaving an old
+page that looks healthy. Looking back, each half-hour uses the last scored forecast issued at least that long before it.
+Nothing is redrawn with a newer model.
 
 ## Run it
 
@@ -453,4 +461,5 @@ only about every five hours, so since 24 December 2026 an outside timer also sta
 - [x] Fix for impossibly low forecasts
 - [x] Adaptive conformal intervals: tested, and on trial live
 - [x] Drift alarm, on the live page
-- [ ] Fuller public dashboard and EV-charging scheduler
+- [x] Public dashboard: forecast, cleanest hours and track record
+- [ ] EV-charging scheduler
