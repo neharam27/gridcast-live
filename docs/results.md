@@ -74,6 +74,39 @@ wins again from January to June 2026 ([full table](../results/variants.md)).
 
 `gridcast variants` reproduces this in about half an hour.
 
+## What each data source adds
+
+The hybrid was retrained 11 times, each time without one group of inputs, over the same 18 months. The
+[rules](../src/gridcast/ablation.py) were committed before the results. The full model's error is 16.2
+([full table](../results/ablation.md)):
+
+| Without | Rise in error (95% interval) |
+|---|---:|
+| **All wind information** | **99.6%** (88.4 to 111.5) |
+| Everything from Open-Meteo | 22.2% (17.9 to 27.1) |
+| Everything from Elexon | 17.1% (12.7 to 21.6) |
+| Calendar and clock | 16.2% (11.9 to 20.7) |
+| Wind speed | 12.4% (9.6 to 15.5) |
+| Generation now | 12.4% (7.7 to 17.1) |
+| Sunshine | 9.3% (7.3 to 11.3) |
+| Wind power forecast | 7.6% (5.6 to 9.8) |
+| Demand forecast | 2.9% (2.1 to 3.8) |
+| Temperature | 2.1% (0.0 to 4.3) |
+| Recent carbon readings | 1.5% (0.6 to 2.3) |
+
+- **Wind matters most, and one source hides the other.** Removing the wind power forecast or the wind speeds
+  costs 8% or 12%. Removing both doubles the error. Testing one input at a time would have missed this.
+- **Both suppliers earn their place.** Without either Elexon or Open-Meteo, the error rises by about a fifth.
+- **Recent carbon readings add little,** as what is generating now says nearly the same thing. A low rank here
+  means that other inputs can stand in, not that the information is useless.
+- **Nothing is dropped.** No smaller version beat the full model in 2025, which the rules required.
+- **Temperature is borderline.** Its interval only just clears zero, and with 11 tests one so close could be
+  luck.
+- **Limit:** each version learned to do without its inputs. A feed that fails suddenly would hurt more.
+
+`gridcast ablation` reproduces this. It takes about half an hour, and carries on where it stopped if
+interrupted.
+
 ## Forecast ranges
 
 Each forecast also gets a range meant to hold 80% (or 95%) of the time. Ranges are learned from the

@@ -56,6 +56,9 @@ flowchart LR
 | [Elexon Insights](https://bmrs.elexon.co.uk/) | Generation by fuel; wind and demand forecasts |
 | [Open-Meteo](https://open-meteo.com/) | Weather forecasts at nine sites |
 
+Both suppliers of inputs matter: retrained without Elexon the error rises 17%, and without Open-Meteo 22%. Without any
+wind information, it doubles. [Details](docs/results.md#what-each-data-source-adds)
+
 The main model is a ridge regression whose errors are corrected by LightGBM. It runs on GitHub Actions at no cost.
 A separate streaming pipeline (Redpanda to DuckDB) stores each observation exactly once, even if it crashes midway.
 
@@ -97,6 +100,7 @@ uv run gridcast backfill --start 2024-01-01 --end 2026-12-22
 uv run gridcast features --start 2024-03-08 --end 2026-12-22
 uv sync --extra model --extra foundation
 uv run --no-sync gridcast backtest
+uv run --no-sync gridcast ablation
 uv run --no-sync gridcast ranges
 uv run --no-sync gridcast adaptive
 uv run --no-sync gridcast drift
@@ -127,5 +131,4 @@ Set `GRIDCAST_BROKER=127.0.0.1:19092` to include the broker tests.
 
 - [ ] The final comparison on the locked period
 - [ ] Eight weeks of live scores
-- [ ] Ablations: how much each data source adds
 - [ ] A write-up
