@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" width="760" height="300" role="img" font-size="14" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>One night: plugged in 6 pm, ready 7 am: Timer 25%, GridCast's forecast 26%, Best possible 28%; Two nights to choose from: ready 6 am, two days later: Timer 25%, GridCast's forecast 44%, Best possible 48%</title>
+<rect width="760" height="300" fill="#ffffff"/>
+<text x="0.0" y="20.0" fill="#191919" font-size="18" font-weight="600">How much carbon does choosing the hours save?</text>
+<text x="0.0" y="42.0" fill="#666666">Cut in CO2 against charging right away. 4 hours of charging, tested February 2025 to June 2026</text>
+<line x1="190" x2="190" y1="68" y2="296" stroke="#c2c2c2"/>
+<text x="198.0" y="88.0" fill="#191919" font-weight="600">One night: plugged in 6 pm, ready 7 am</text>
+<text x="180.0" y="114.0" fill="#191919" text-anchor="end" font-weight="400">Timer</text>
+<path data-value="25.2" fill="#a3a3a3" d="M190.0,98H443.0q4,0 4,4v14q0,4 -4,4H190.0Z"/>
+<text x="455.0" y="114.0" fill="#191919" font-weight="400">25%</text>
+<text x="180.0" y="140.0" fill="#191919" text-anchor="end" font-weight="600">GridCast's forecast</text>
+<path data-value="26.1" fill="#00b894" d="M190.0,124H452.2q4,0 4,4v14q0,4 -4,4H190.0Z"/>
+<text x="464.2" y="140.0" fill="#191919" font-weight="600">26%</text>
+<text x="180.0" y="166.0" fill="#191919" text-anchor="end" font-weight="400">Best possible</text>
+<path data-value="28.5" fill="#a3a3a3" d="M190.0,150H476.7q4,0 4,4v14q0,4 -4,4H190.0Z"/>
+<text x="488.7" y="166.0" fill="#191919" font-weight="400">28%</text>
+<text x="198.0" y="206.0" fill="#191919" font-weight="600">Two nights to choose from: ready 6 am, two days later</text>
+<text x="180.0" y="232.0" fill="#191919" text-anchor="end" font-weight="400">Timer</text>
+<path data-value="24.8" fill="#a3a3a3" d="M190.0,216H439.0q4,0 4,4v14q0,4 -4,4H190.0Z"/>
+<text x="451.0" y="232.0" fill="#191919" font-weight="400">25%</text>
+<text x="180.0" y="258.0" fill="#191919" text-anchor="end" font-weight="600">GridCast's forecast</text>
+<path data-value="44.3" fill="#00b894" d="M190.0,242H637.9q4,0 4,4v14q0,4 -4,4H190.0Z"/>
+<text x="649.9" y="258.0" fill="#191919" font-weight="600">44%</text>
+<text x="180.0" y="284.0" fill="#191919" text-anchor="end" font-weight="400">Best possible</text>
+<path data-value="48.3" fill="#a3a3a3" d="M190.0,268H678.7q4,0 4,4v14q0,4 -4,4H190.0Z"/>
+<text x="690.7" y="284.0" fill="#191919" font-weight="400">48%</text>
+</svg>

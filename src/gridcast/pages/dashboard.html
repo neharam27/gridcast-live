@@ -252,7 +252,7 @@ function drawScores() {
   $("scores").append(table(["Hours ahead", "GridCast", "NESO", "80% range held", "95% range held", "Comparisons"],
     [...s.leads.map(b => line(`${b.hours_ahead} to ${b.hours_ahead + 6}`, b)), line("All", s.all)],
     [1, 2, 3, 4, 5]));
-  const rules = el("a", { href: "https://github.com/neharam27/gridcast-live#how-live-forecasts-are-scored" },
+  const rules = el("a", { href: "https://github.com/neharam27/gridcast-live/blob/main/docs/live.md#how-live-forecasts-are-scored" },
     "How scoring works");
   $("scores-verdict").append(s.gain
     ? `GridCast's error is ${Math.abs(s.gain[0]).toFixed(1)}% ${s.gain[0] >= 0 ? "lower" : "higher"} than NESO's. `

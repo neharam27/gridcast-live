@@ -351,7 +351,7 @@ def main() -> int:
         print(combine.save_weights(table, Path("models/combination.json")))
         return 0
     if args.command == "schedule":
-        from . import combine, schedule
+        from . import combine, figures, schedule
 
         table = combine.join(
             pl.read_parquet(args.data / "backtest.parquet"),
@@ -362,7 +362,9 @@ def main() -> int:
         rows = schedule.run(combine.points(table), readings)
         args.out.write_text(schedule.report(rows), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
-        schedule.save_setup(schedule.setup(rows, readings))
+        content = schedule.setup(rows, readings)
+        schedule.save_setup(content)
+        figures.save(content["cases"], Path("docs"))
         return 0
     if args.command == "variants":
         from . import backtest, variants

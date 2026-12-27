@@ -1,6 +1,6 @@
 """Score the live forecasts against what happened, side by side with NESO's.
 
-The rules are explained in the README. They were committed before any live score was computed.
+The rules are explained in docs/live.md. They were committed before any live score was computed.
 """
 
 from datetime import datetime, timedelta

@@ -164,13 +164,15 @@ def setup(rows: pl.DataFrame, readings: pl.DataFrame) -> dict:
     cases = []
     for name in CASES:
         part = rows.filter(pl.col("case") == name)
+        cuts = {
+            "against_right_away": ("GridCast", "right away"),
+            "against_timer": ("GridCast", "timer"),
+            "timer_against_right_away": ("timer", "right away"),
+            "best_against_right_away": ("best possible", "right away"),
+        }
         cases.append(
-            {
-                "name": name,
-                "days": part.height,
-                "against_right_away": [round(v, 1) for v in gain(part, "GridCast", "right away")],
-                "against_timer": [round(v, 1) for v in gain(part, "GridCast", "timer")],
-            }
+            {"name": name, "days": part.height}
+            | {key: [round(v, 1) for v in gain(part, *pair)] for key, pair in cuts.items()}
         )
     return {"profile": usual.round(2).tolist(), "cases": cases}
 
