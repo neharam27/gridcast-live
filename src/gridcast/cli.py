@@ -236,6 +236,8 @@ def main() -> int:
     both = commands.add_parser("combine", help="test combining the hybrid with Chronos-3")
     both.add_argument("--model", default="chronos-3-small")
     both.add_argument("--out", type=Path, default=Path("results/combination.md"))
+    plug = commands.add_parser("schedule", help="test car charging plans (run combine first)")
+    plug.add_argument("--out", type=Path, default=Path("results/schedule.md"))
     fixes = commands.add_parser("variants", help="test fixes for the hybrid's very low forecasts")
     fixes.add_argument("--out", type=Path, default=Path("results/variants.md"))
     fit = commands.add_parser("train", help="train the live model (run backtest first)")
@@ -347,6 +349,20 @@ def main() -> int:
         args.out.write_text(combine.report(table), encoding="utf-8", newline="\n")
         print(args.out.read_text(encoding="utf-8"))
         print(combine.save_weights(table, Path("models/combination.json")))
+        return 0
+    if args.command == "schedule":
+        from . import combine, schedule
+
+        table = combine.join(
+            pl.read_parquet(args.data / "backtest.parquet"),
+            pl.read_parquet(args.data / "zeroshot" / "chronos-3-small.parquet"),
+            pl.read_parquet(args.data / "ranges.parquet"),
+        )
+        readings = pl.read_parquet(args.data / "features.parquet", columns=["valid_at", "target"])
+        rows = schedule.run(combine.points(table), readings)
+        args.out.write_text(schedule.report(rows), encoding="utf-8", newline="\n")
+        print(args.out.read_text(encoding="utf-8"))
+        schedule.save_setup(schedule.setup(rows, readings))
         return 0
     if args.command == "variants":
         from . import backtest, variants
