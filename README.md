@@ -4,7 +4,7 @@
 every hour. Each forecast is published before the outcome is known, then scored in public against the
 grid operator's own.
 
-### [See the live dashboard](https://neharam27.github.io/gridcast-live/)
+### [See the live dashboard](https://neharam27.github.io/gridcast-live/) · [Read the story](docs/article.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charging-dark.svg">
@@ -80,6 +80,7 @@ and operator forecasts are added, and whether locally adaptive conformal interva
 
 ## Read more
 
+- **[The story in five minutes](docs/article.md):** what I asked, what I found and what went wrong
 - **[Results in detail](docs/results.md):** every experiment, with its limits
 - **[Live forecasts and how they are scored](docs/live.md):** the scoring rules, the trials and the dashboard
 - **[Data, streaming and checks](docs/data.md):** leak prevention, known gaps and the streaming pipeline
@@ -135,4 +136,4 @@ Set `GRIDCAST_BROKER=127.0.0.1:19092` to include the broker tests.
 ## What's next
 
 - [ ] Eight weeks of live scores
-- [ ] A write-up
+- [ ] A decision on whether the combination becomes the main forecast
